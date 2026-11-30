@@ -32,8 +32,10 @@ import { getLogoPreset } from './data/logos';
 import { ACADEMY_THEMES, getThemeById } from './data/themes';
 import {
   AcademyThemeId,
+  ActiveOmrSessionSnapshot,
   ActiveTab,
   AppPermissionKey,
+  ArchivedPdfArtifact,
   BookletCode,
   BookletDistributionPattern,
   CoverConfig,
@@ -55,6 +57,7 @@ import {
   PenaltyDivisor,
   PersistedExamRecord,
   PrizeExamDefinition,
+  ScheduledExamPlan,
   SmartRecommendation,
   StudentBookletAssignment,
   StudentRecord,
@@ -89,6 +92,13 @@ import {
   resolveTargetGradeForPrizeActivation,
   syncExamRecordToWeeklyEntries,
 } from './utils/institutionRankings';
+import { computeStudentCohortRanks } from './utils/cohortRankings';
+import { formatIsoDateToTurkish } from './utils/prizeExamCountdown';
+import {
+  convertScheduledPlanToPrizeExam,
+  formatTurkishDateWithWeekday,
+  SCHEDULED_EXAM_CATEGORY_LABELS,
+} from './utils/scheduledExams';
 import { buildScopedExamQuestions } from './utils/singleSubjectKarne';
 import {
   DEFAULT_INSTITUTIONS,
@@ -117,8 +127,27 @@ import {
 } from './utils/pdfAndZip';
 import {
   buildStudentReportPdfFilename,
+  registerDownloadArchiveInterceptor,
   uint8ArrayToPdfBlob,
 } from './utils/downloadHelpers';
+import {
+  ACTIVE_OMR_SESSION_STORAGE_KEY,
+  ARCHIVED_PDFS_STORAGE_KEY,
+  buildActiveOmrSessionSnapshot,
+  buildArchivedPdfArtifactFromContext,
+  buildSyntheticAnalysisFromPersistedRecord,
+  deleteExamRecordFromIndexedDb,
+  deleteExamRecordsForInstitutionFromIndexedDb,
+  deletePdfBlobFromIndexedDb,
+  loadAllExamRecordsFromIndexedDb,
+  loadPdfBlobFromIndexedDb,
+  mergeExamHistories,
+  sanitizeRestoredOmrSession,
+  saveExamRecordToIndexedDb,
+  saveExamRecordsBatchToIndexedDb,
+  savePdfBlobToIndexedDb,
+  upsertArchivedPdfMetadata,
+} from './utils/analysisArchive';
 import {
   DEFAULT_PDF_WATERMARK_CONFIG,
   DEFAULT_WATERMARK_PRESETS,
@@ -230,12 +259,23 @@ export default function App() {
       return 'admin';
     }
   });
+  const [initialOmrSession] = useState<ActiveOmrSessionSnapshot | null>(() =>
+    sanitizeRestoredOmrSession(readStorageJson<unknown>(ACTIVE_OMR_SESSION_STORAGE_KEY, null))
+  );
+  const initialRestoredGradeId: GradeLevelId = initialOmrSession?.gradeId ?? '5';
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themeId, setThemeId] = useState<AcademyThemeId>('klasik-lacivert');
-  const [gradeId, setGradeId] = useState<GradeLevelId>('5');
-  const [hasLiveAnalysis, setHasLiveAnalysis] = useState<boolean>(false);
+  const [gradeId, setGradeId] = useState<GradeLevelId>(initialRestoredGradeId);
+  const [hasLiveAnalysis, setHasLiveAnalysis] = useState<boolean>(
+    Boolean(initialOmrSession?.hasLiveAnalysis)
+  );
+  const [restoredSyntheticRecord, setRestoredSyntheticRecord] =
+    useState<PersistedExamRecord | null>(null);
   const [omrInitialMode, setOmrInitialMode] = useState<'omr' | 'open-ended'>('omr');
-  const [openEndedAnalysis, setOpenEndedAnalysis] = useState<OpenEndedPaperAnalysis | null>(null);
+  const [openEndedAnalysis, setOpenEndedAnalysis] = useState<OpenEndedPaperAnalysis | null>(
+    () => initialOmrSession?.openEndedAnalysis ?? null
+  );
   const [customOpenEndedQuestions, setCustomOpenEndedQuestions] = useState<OpenEndedQuestion[] | null>(null);
   const [mebOverride, setMebOverride] = useState<DynamicCurriculumOverride | null>(null);
 
@@ -256,7 +296,11 @@ export default function App() {
 
   const [activeInstitutionId, setActiveInstitutionId] = useState<string>(() => {
     try {
-      return window.localStorage.getItem('da_active_inst_v1') || DEFAULT_INSTITUTIONS[0].id;
+      return (
+        window.localStorage.getItem('da_active_inst_v1') ||
+        initialOmrSession?.institutionId ||
+        DEFAULT_INSTITUTIONS[0].id
+      );
     } catch {
       return DEFAULT_INSTITUTIONS[0].id;
     }
@@ -293,18 +337,29 @@ export default function App() {
   const gradeProfile = useMemo(() => getGradeProfile(gradeId), [gradeId]);
 
   const [baseExamQuestions, setBaseExamQuestions] = useState<ExamQuestion[]>(() =>
-    buildAutoExamQuestions('5', 'dengeli')
+    buildAutoExamQuestions(initialRestoredGradeId, 'dengeli')
   );
-  const [questions, setQuestions] = useState<ExamQuestion[]>(baseExamQuestions);
+  const [questions, setQuestions] = useState<ExamQuestion[]>(() =>
+    syncBookletVariantsAndOpticalKeys(
+      baseExamQuestions,
+      initialOmrSession?.bookletCode ?? 'A',
+      0
+    ).activeQuestions
+  );
   const [bookletOrderSeed, setBookletOrderSeed] = useState<number>(0);
   const [batchAssignments, setBatchAssignments] = useState<StudentBookletAssignment[]>([]);
-  const [examSourceMode, setExamSourceMode] = useState<ExamSourceMode>('kurum');
-  const [externalPublisherConfig, setExternalPublisherConfig] = useState<ExternalPublisherExamConfig>({
-    publisherName: '',
-    examTitle: '',
-    bookletMode: 'AB',
-    answerKeys: { A: '', B: '', C: '', D: '' },
-  });
+  const [examSourceMode, setExamSourceMode] = useState<ExamSourceMode>(
+    () => initialOmrSession?.examSourceMode ?? 'kurum'
+  );
+  const [externalPublisherConfig, setExternalPublisherConfig] = useState<ExternalPublisherExamConfig>(
+    () =>
+      initialOmrSession?.externalPublisherConfig ?? {
+        publisherName: '',
+        examTitle: '',
+        bookletMode: 'AB',
+        answerKeys: { A: '', B: '', C: '', D: '' },
+      }
+  );
   const [publisherPresets, setPublisherPresets] = useState<ExternalPublisherExamPreset[]>(() =>
     ensurePublisherPresetsList(
       readStorageJson<ExternalPublisherExamPreset[]>(EXTERNAL_PUBLISHER_PRESETS_STORAGE_KEY, [])
@@ -322,40 +377,60 @@ export default function App() {
     }
   });
 
-  const [studentAnswersRaw, setStudentAnswersRaw] = useState<string>('');
-  const [answerKeyRaw, setAnswerKeyRaw] = useState<string>(() =>
-    buildAutoExamQuestions('5', 'dengeli')
-      .map((q) => q.correctOption)
-      .join('')
+  const [studentAnswersRaw, setStudentAnswersRaw] = useState<string>(
+    () => initialOmrSession?.studentAnswersRaw ?? ''
   );
-  const [studentName, setStudentName] = useState<string>('');
-  const [studentNumber, setStudentNumber] = useState<string>('');
-  const [classroom, setClassroom] = useState<string>('5-A');
-  const [penaltyDivisor, setPenaltyDivisor] = useState<PenaltyDivisor>(3);
-  const [aiCoachSummary, setAiCoachSummary] = useState<string | undefined>(undefined);
+  const [answerKeyRaw, setAnswerKeyRaw] = useState<string>(() => {
+    if (initialOmrSession?.answerKeyRaw && initialOmrSession.answerKeyRaw.trim()) {
+      return initialOmrSession.answerKeyRaw;
+    }
+    return buildAutoExamQuestions(initialRestoredGradeId, 'dengeli')
+      .map((q) => q.correctOption)
+      .join('');
+  });
+  const [studentName, setStudentName] = useState<string>(
+    () => initialOmrSession?.studentName ?? ''
+  );
+  const [studentNumber, setStudentNumber] = useState<string>(
+    () => initialOmrSession?.studentNumber ?? ''
+  );
+  const [classroom, setClassroom] = useState<string>(
+    () => initialOmrSession?.classroom?.trim() || defaultClassroomForGrade(initialRestoredGradeId)
+  );
+  const [penaltyDivisor, setPenaltyDivisor] = useState<PenaltyDivisor>(
+    () => initialOmrSession?.penaltyDivisor ?? getGradeProfile(initialRestoredGradeId).penaltyDivisor
+  );
+  const [aiCoachSummary, setAiCoachSummary] = useState<string | undefined>(
+    () => initialOmrSession?.aiCoachSummary
+  );
 
-  const [cover, setCover] = useState<CoverConfig>(() => ({
-    academyName: activeInstitution.name,
-    institutionCode8: activeInstitution.code8,
-    logoStyleId: activeLogoId,
-    examTitle: '5. Sınıf Kurumsal Deneme Sınavı',
-    subtitle: buildGradeAppropriateSubtitle(getGradeProfile('5')),
-    gradeLabel: getGradeProfile('5').shortLabel,
-    bookletCode: 'A',
-    bookletNumber: '050001',
-    coverColorThemeId: 'otomatik-abcd',
-    coverLayoutId: 'klasik-cerceve',
-    watermark: { ...DEFAULT_PDF_WATERMARK_CONFIG },
-    signatureName: 'Furkan',
-    signatureTitle: 'Kurucu & Eğitim Koordinatörü',
-    securityNotice:
-      'ÇOĞALTILAMAZ · İZİNSİZ KOPYALANAMAZ VE DAĞITILAMAZ · DOĞRULUK AKADEMİ',
-    examDate: new Date().toLocaleDateString('tr-TR'),
-    durationMinutes: 90,
-    questionCount: 70,
-    isSampleDemo: false,
-    reminders: DEFAULT_COVER_REMINDERS,
-  }));
+  const [cover, setCover] = useState<CoverConfig>(() => {
+    const initialProf = getGradeProfile(initialRestoredGradeId);
+    return {
+      academyName: activeInstitution.name,
+      institutionCode8: activeInstitution.code8,
+      logoStyleId: activeLogoId,
+      examTitle: initialOmrSession?.examTitle || initialProf.examName,
+      subtitle: buildGradeAppropriateSubtitle(initialProf),
+      gradeLabel: initialProf.shortLabel,
+      bookletCode: initialOmrSession?.bookletCode ?? 'A',
+      bookletNumber:
+        initialOmrSession?.bookletNumber ||
+        String(defaultStartBookletNumberForGrade(initialRestoredGradeId)).padStart(6, '0'),
+      coverColorThemeId: 'otomatik-abcd',
+      coverLayoutId: 'klasik-cerceve',
+      watermark: { ...DEFAULT_PDF_WATERMARK_CONFIG },
+      signatureName: 'Furkan',
+      signatureTitle: 'Kurucu & Eğitim Koordinatörü',
+      securityNotice:
+        'ÇOĞALTILAMAZ · İZİNSİZ KOPYALANAMAZ VE DAĞITILAMAZ · DOĞRULUK AKADEMİ',
+      examDate: initialOmrSession?.examDate || new Date().toLocaleDateString('tr-TR'),
+      durationMinutes: initialProf.durationMinutes,
+      questionCount: baseExamQuestions.length,
+      isSampleDemo: false,
+      reminders: DEFAULT_COVER_REMINDERS,
+    };
+  });
 
   const [uploadedPdfBytes, setUploadedPdfBytes] = useState<Uint8Array | null>(null);
   const [uploadedPdfName, setUploadedPdfName] = useState<string | null>(null);
@@ -402,6 +477,21 @@ export default function App() {
     return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
   });
   const [activePrizeExamId, setActivePrizeExamId] = useState<string | null>(null);
+
+  const [scheduledExamsByInst, setScheduledExamsByInst] = useState<
+    Record<string, ScheduledExamPlan[]>
+  >(() => {
+    const saved = readStorageJson<Record<string, ScheduledExamPlan[]>>(
+      'da_scheduled_exams_v1',
+      {}
+    );
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  });
+
+  const [archivedPdfs, setArchivedPdfs] = useState<ArchivedPdfArtifact[]>(() => {
+    const saved = readStorageJson<ArchivedPdfArtifact[]>(ARCHIVED_PDFS_STORAGE_KEY, []);
+    return Array.isArray(saved) ? saved : [];
+  });
 
   const [cascadeEnabled, setCascadeEnabled] = useState<boolean>(true);
   const [exportBusy, setExportBusy] = useState(false);
@@ -463,12 +553,14 @@ export default function App() {
       window.localStorage.setItem('da_weekly_entries_v1', JSON.stringify(weeklyEntriesByInst));
       window.localStorage.setItem('da_exam_history_v1', JSON.stringify(examHistoryByInst));
       window.localStorage.setItem('da_prize_exams_v1', JSON.stringify(prizeExamsByInst));
+      window.localStorage.setItem('da_scheduled_exams_v1', JSON.stringify(scheduledExamsByInst));
       window.localStorage.setItem('da_watermark_presets_v1', JSON.stringify(watermarkPresets));
       window.localStorage.setItem(
         EXTERNAL_PUBLISHER_PRESETS_STORAGE_KEY,
         JSON.stringify(publisherPresets)
       );
       window.localStorage.setItem('da_poster_google_form_url_v1', posterGoogleFormUrl);
+      window.localStorage.setItem(ARCHIVED_PDFS_STORAGE_KEY, JSON.stringify(archivedPdfs));
     } catch {
       // Ignore storage quota errors
     }
@@ -481,9 +573,88 @@ export default function App() {
     weeklyEntriesByInst,
     examHistoryByInst,
     prizeExamsByInst,
+    scheduledExamsByInst,
     watermarkPresets,
     publisherPresets,
     posterGoogleFormUrl,
+    archivedPdfs,
+  ]);
+
+  // Hydrate long-term Analiz Kasası (examHistory) from IndexedDB and backfill any local records
+  const idbHistoryHydratedRef = useRef(false);
+  useEffect(() => {
+    let active = true;
+    loadAllExamRecordsFromIndexedDb()
+      .then((idbRecords) => {
+        if (!active) return;
+        idbHistoryHydratedRef.current = true;
+        setExamHistoryByInst((prev) => {
+          const merged = mergeExamHistories(prev, idbRecords);
+          const allMerged = Object.values(merged).flat();
+          if (allMerged.length > idbRecords.length) {
+            void saveExamRecordsBatchToIndexedDb(allMerged);
+          }
+          return merged;
+        });
+      })
+      .catch(() => {
+        idbHistoryHydratedRef.current = true;
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Zero-loss active OMR & evaluation session persistence (survives battery loss / browser restart)
+  useEffect(() => {
+    if (cover.isSampleDemo) return;
+    try {
+      const snapshot = buildActiveOmrSessionSnapshot({
+        institutionId: activeInstitution.id,
+        gradeId,
+        studentAnswersRaw,
+        answerKeyRaw,
+        studentName,
+        studentNumber,
+        classroom,
+        penaltyDivisor,
+        hasLiveAnalysis,
+        examSourceMode,
+        externalPublisherConfig,
+        bookletCode: cover.bookletCode,
+        bookletNumber: cover.bookletNumber || '050001',
+        examTitle: cover.examTitle,
+        examDate: cover.examDate,
+        aiCoachSummary,
+        openEndedAnalysis,
+      });
+      if (sanitizeRestoredOmrSession(snapshot)) {
+        window.localStorage.setItem(ACTIVE_OMR_SESSION_STORAGE_KEY, JSON.stringify(snapshot));
+      } else {
+        window.localStorage.removeItem(ACTIVE_OMR_SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    activeInstitution.id,
+    gradeId,
+    studentAnswersRaw,
+    answerKeyRaw,
+    studentName,
+    studentNumber,
+    classroom,
+    penaltyDivisor,
+    hasLiveAnalysis,
+    examSourceMode,
+    externalPublisherConfig,
+    cover.bookletCode,
+    cover.bookletNumber,
+    cover.examTitle,
+    cover.examDate,
+    cover.isSampleDemo,
+    aiCoachSummary,
+    openEndedAnalysis,
   ]);
 
   // Apply selected theme CSS variables and dark class on <html>
@@ -685,41 +856,36 @@ export default function App() {
       .slice()
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map((rec, idx) => ({
-        examName:
-          matchingRecords.length === 1
-            ? '1. Deneme (İlk Kayıt)'
-            : rec.examTitle || `${idx + 1}. Deneme`,
+        examName: rec.examTitle || `${idx + 1}. Deneme`,
         net: rec.totalNet,
         score: rec.estimatedScore,
         academyAvgNet: rec.totalNet,
         date: rec.examDate,
       }));
 
-    // Real cohort size & average from persisted records in active institution & grade
-    const sameGradeRecords = activeInstExamHistory.filter((rec) => rec.gradeId === gradeId);
-    const cohortLatestByStudent = new Map<string, PersistedExamRecord>();
-    sameGradeRecords.forEach((rec) => {
-      const key = rec.studentNumber8 || rec.studentName.trim().toLowerCase() || rec.studentId;
-      cohortLatestByStudent.set(key, rec);
-    });
-    const cohortList = Array.from(cohortLatestByStudent.values());
-    const cohortSize = cover.isSampleDemo ? undefined : Math.max(1, cohortList.length);
-    const sameClassList = cohortList.filter(
-      (r) => r.classroom.trim().toLowerCase() === classroom.trim().toLowerCase()
-    );
-    const classSize = cover.isSampleDemo
-      ? undefined
-      : Math.max(1, sameClassList.length || cohortList.length);
-    const cohortAvgNet =
-      !cover.isSampleDemo && cohortList.length > 0
-        ? Number(
-            (
-              cohortList.reduce((acc, r) => acc + r.totalNet, 0) / cohortList.length
-            ).toFixed(2)
-          )
-        : undefined;
+    if (
+      restoredSyntheticRecord &&
+      restoredSyntheticRecord.institutionId === activeInstitution.id
+    ) {
+      const targetProfile = getGradeProfile(restoredSyntheticRecord.gradeId);
+      const synth = buildSyntheticAnalysisFromPersistedRecord(
+        restoredSyntheticRecord,
+        targetProfile,
+        matchingRecords,
+        activeInstExamHistory
+      );
+      if (aiCoachSummary) {
+        synth.aiCoachSummary = aiCoachSummary;
+      }
+      return synth;
+    }
 
-    const res = evaluateOmrExam({
+    const activePublisherName =
+      examSourceMode === 'farkli-yayin'
+        ? externalPublisherConfig.publisherName?.trim() || undefined
+        : activePrizeExam?.publisherName;
+
+    const baseRes = evaluateOmrExam({
       studentName,
       studentNumber,
       classroom,
@@ -733,17 +899,64 @@ export default function App() {
       bookletAnswerKeys: effectiveBookletKeys,
       enforceQuestionBounds: true,
       historicalExams: studentHistoricalExams.length > 0 ? studentHistoricalExams : undefined,
-      cohortSize,
-      classSize,
-      cohortAvgNet,
+      publisherName: activePublisherName,
       isSampleDemo: Boolean(cover.isSampleDemo),
     });
+
+    const cohortRanks = computeStudentCohortRanks({
+      studentKey:
+        normNo ||
+        normName ||
+        'active',
+      studentScore: baseRes.estimatedScore,
+      studentNet: baseRes.totalNet,
+      classroom,
+      gradeId,
+      examTitle: cover.examTitle,
+      records: activeInstExamHistory,
+      isSampleDemo: Boolean(cover.isSampleDemo),
+    });
+
+    const res =
+      !cover.isSampleDemo && cohortRanks.academySize >= 1
+        ? evaluateOmrExam({
+            studentName,
+            studentNumber,
+            classroom,
+            examTitle: cover.examTitle,
+            gradeId,
+            penaltyDivisor,
+            studentAnswers: studentArr,
+            answerKey: keyArr,
+            questions: omrActiveQuestions,
+            bookletCode: cover.bookletCode,
+            bookletAnswerKeys: effectiveBookletKeys,
+            enforceQuestionBounds: true,
+            historicalExams: studentHistoricalExams.length > 0 ? studentHistoricalExams : undefined,
+            cohortSize: cohortRanks.academySize,
+            classSize: cohortRanks.classSize,
+            cohortAvgNet: cohortRanks.academyAvgNet,
+            academyRank: cohortRanks.academyRank,
+            classRank: cohortRanks.classRank,
+            academyAvgScore: cohortRanks.academyAvgScore,
+            classAvgScore: cohortRanks.classAvgScore,
+            publisherName: activePublisherName,
+            isSampleDemo: false,
+          })
+        : baseRes;
+
+    if (!cover.isSampleDemo && cohortRanks.academySize >= 1) {
+      res.percentile = cohortRanks.percentile;
+    }
+
     if (aiCoachSummary) {
       res.aiCoachSummary = aiCoachSummary;
     }
     return res;
   }, [
     evalTick,
+    restoredSyntheticRecord,
+    activeInstitution.id,
     studentAnswersRaw,
     answerKeyRaw,
     omrActiveQuestions,
@@ -751,6 +964,8 @@ export default function App() {
     gradeProfile.optionCount,
     examSourceMode,
     externalPublisherConfig.answerKeys,
+    externalPublisherConfig.publisherName,
+    activePrizeExam?.publisherName,
     cover.bookletCode,
     cover.examTitle,
     cover.isSampleDemo,
@@ -762,6 +977,175 @@ export default function App() {
     aiCoachSummary,
     activeInstExamHistory,
   ]);
+
+  const archiveContextRef = useRef({
+    institutionId: activeInstitution.id,
+    gradeId,
+    studentAnswersRaw,
+    answerKeyRaw,
+    studentName,
+    studentNumber,
+    classroom,
+    penaltyDivisor,
+    hasLiveAnalysis,
+    examSourceMode,
+    bookletCode: cover.bookletCode,
+    examTitle: cover.examTitle,
+    examDate: cover.examDate,
+    isSampleDemo: Boolean(cover.isSampleDemo),
+    aiCoachSummary,
+    analysis,
+    subjectScopeId: externalPublisherConfig.selectedSubjectId || 'all',
+    subjectScopeName: activeOmrSubjectSpec?.name,
+    publisherName:
+      examSourceMode === 'farkli-yayin'
+        ? externalPublisherConfig.publisherName?.trim() || undefined
+        : activePrizeExam?.publisherName,
+    prizeExamId: activePrizeExam?.id,
+    prizeTitle: activePrizeExam?.title,
+  });
+
+  archiveContextRef.current = {
+    institutionId: activeInstitution.id,
+    gradeId,
+    studentAnswersRaw,
+    answerKeyRaw,
+    studentName,
+    studentNumber,
+    classroom,
+    penaltyDivisor,
+    hasLiveAnalysis,
+    examSourceMode,
+    bookletCode: cover.bookletCode,
+    examTitle: cover.examTitle,
+    examDate: cover.examDate,
+    isSampleDemo: Boolean(cover.isSampleDemo),
+    aiCoachSummary,
+    analysis,
+    subjectScopeId: externalPublisherConfig.selectedSubjectId || 'all',
+    subjectScopeName: activeOmrSubjectSpec?.name,
+    publisherName:
+      examSourceMode === 'farkli-yayin'
+        ? externalPublisherConfig.publisherName?.trim() || undefined
+        : activePrizeExam?.publisherName,
+    prizeExamId: activePrizeExam?.id,
+    prizeTitle: activePrizeExam?.title,
+  };
+
+  useEffect(() => {
+    registerDownloadArchiveInterceptor((blob, filename) => {
+      const ctx = archiveContextRef.current;
+      const id = `pdf-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const artifact = buildArchivedPdfArtifactFromContext({
+        id,
+        fileName: filename,
+        byteSize: blob.size,
+        hasBlobInVault: true,
+        institutionId: ctx.institutionId,
+        gradeId: ctx.gradeId,
+        studentAnswersRaw: ctx.studentAnswersRaw,
+        answerKeyRaw: ctx.answerKeyRaw,
+        studentName: ctx.studentName,
+        studentNumber: ctx.studentNumber,
+        classroom: ctx.classroom,
+        penaltyDivisor: ctx.penaltyDivisor,
+        hasLiveAnalysis: ctx.hasLiveAnalysis,
+        examSourceMode: ctx.examSourceMode,
+        bookletCode: ctx.bookletCode,
+        examTitle: ctx.examTitle,
+        examDate: ctx.examDate,
+        aiCoachSummary: ctx.aiCoachSummary,
+        analysis: ctx.hasLiveAnalysis ? ctx.analysis : undefined,
+        subjectScopeId: ctx.subjectScopeId,
+      });
+
+      void savePdfBlobToIndexedDb(id, blob).then((saved) => {
+        if (!saved) {
+          setArchivedPdfs((prev) =>
+            prev.map((item) => (item.id === id ? { ...item, hasBlobInVault: false } : item))
+          );
+        }
+      });
+
+      setArchivedPdfs((prev) => {
+        const { nextList, evictedIds } = upsertArchivedPdfMetadata(prev, artifact, 60);
+        evictedIds.forEach((evictedId) => {
+          void deletePdfBlobFromIndexedDb(evictedId);
+        });
+        return nextList;
+      });
+
+      if (
+        !ctx.isSampleDemo &&
+        ctx.hasLiveAnalysis &&
+        ctx.studentAnswersRaw.trim() &&
+        (artifact.category === 'karne' || artifact.category === 'veli-raporu')
+      ) {
+        const stuName =
+          ctx.studentName.trim() || ctx.analysis.studentName?.trim() || 'Kayıtlı Öğrenci';
+        const stuNo = ctx.studentNumber.trim() || ctx.analysis.studentNumber?.trim() || '';
+        const examTitleVal = ctx.examTitle || ctx.analysis.examTitle;
+        const examDateVal = ctx.examDate || new Date().toLocaleDateString('tr-TR');
+        setExamHistoryByInst((prev) => {
+          const list = prev[ctx.institutionId] ?? [];
+          const hasExisting = list.some(
+            (r) =>
+              (stuNo ? r.studentNumber8 === stuNo : r.studentName === stuName) &&
+              r.examTitle === examTitleVal &&
+              r.examDate === examDateVal &&
+              Boolean(r.studentAnswersRaw?.trim())
+          );
+          if (hasExisting) return prev;
+          const record: PersistedExamRecord = {
+            id: `exam-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            institutionId: ctx.institutionId,
+            studentId: stuNo || stuName,
+            studentName: stuName,
+            studentNumber8: stuNo,
+            classroom: ctx.classroom || ctx.analysis.classroom,
+            gradeId: ctx.gradeId,
+            examTitle: examTitleVal,
+            examDate: examDateVal,
+            createdAt: new Date().toISOString(),
+            bookletCode: ctx.bookletCode,
+            subjectScopeId: ctx.subjectScopeId,
+            subjectScopeName: ctx.subjectScopeName,
+            examSource: ctx.prizeExamId ? 'odullu' : ctx.examSourceMode,
+            publisherName: ctx.publisherName,
+            prizeExamId: ctx.prizeExamId,
+            prizeTitle: ctx.prizeTitle,
+            totalQuestions: ctx.analysis.totalQuestions,
+            totalCorrect: ctx.analysis.totalCorrect,
+            totalWrong: ctx.analysis.totalWrong,
+            totalBlank: ctx.analysis.totalBlank,
+            totalNet: ctx.analysis.totalNet,
+            estimatedScore: ctx.analysis.estimatedScore,
+            maxScore: ctx.analysis.maxScore,
+            subjectMetrics: ctx.analysis.subjectMetrics.map((m) => ({
+              subject: m.subject,
+              total: m.total,
+              correct: m.correct,
+              wrong: m.wrong,
+              blank: m.blank,
+              net: m.net,
+              accuracyPct: m.accuracyPct,
+            })),
+            studentAnswersRaw: ctx.studentAnswersRaw,
+            answerKeyRaw: ctx.answerKeyRaw,
+            penaltyDivisor: ctx.penaltyDivisor,
+            aiCoachSummary: ctx.aiCoachSummary,
+          };
+          return {
+            ...prev,
+            [ctx.institutionId]: [...list, record],
+          };
+        });
+      }
+    });
+    return () => {
+      registerDownloadArchiveInterceptor(null);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -834,8 +1218,16 @@ export default function App() {
     }
   };
 
-  const handleSelectInstitution = (inst: Institution) => {
+  const handleSelectInstitution = (
+    inst: Institution,
+    options?: { preserveActiveSession?: boolean }
+  ) => {
     const normalized = normalizeInstitution(inst);
+    const shouldPreserve = Boolean(
+      options?.preserveActiveSession &&
+        normalized.id === activeInstitutionId &&
+        (hasLiveAnalysis || studentAnswersRaw.trim() || openEndedAnalysis || studentName.trim())
+    );
     setActiveInstitutionId(normalized.id);
     setCover((prev) => ({
       ...prev,
@@ -843,17 +1235,21 @@ export default function App() {
       institutionCode8: normalized.code8,
       isSampleDemo: false,
     }));
-    // Kurum seçildiğinde önceki veriler ve sahte netler asla taşınmaz; her zaman temiz/boş başlar.
-    setStudentName('');
-    setStudentNumber('');
-    setStudentAnswersRaw('');
-    setHasLiveAnalysis(false);
-    setOpenEndedAnalysis(null);
-    setCustomOpenEndedQuestions(null);
-    setAiCoachSummary(undefined);
-    setClassroom(defaultClassroomForGrade(gradeId));
-    ensureGradeAllowedForInst(normalized);
-    showToast(`${normalized.name} (${normalized.code8}) kurum oturumu temiz görünümle açıldı.`);
+    if (!shouldPreserve) {
+      // Farklı kurum seçildiğinde önceki veriler ve sahte netler taşınmaz; temiz başlar.
+      setStudentName('');
+      setStudentNumber('');
+      setStudentAnswersRaw('');
+      setHasLiveAnalysis(false);
+      setOpenEndedAnalysis(null);
+      setCustomOpenEndedQuestions(null);
+      setAiCoachSummary(undefined);
+      setClassroom(defaultClassroomForGrade(gradeId));
+      ensureGradeAllowedForInst(normalized);
+      showToast(`${normalized.name} (${normalized.code8}) kurum oturumu temiz görünümle açıldı.`);
+    } else {
+      showToast(`${normalized.name} (${normalized.code8}) için kayıtlı analiz oturumunuz korundu.`);
+    }
   };
 
   const handleAddInstitution = (inst: Institution) => {
@@ -936,6 +1332,18 @@ export default function App() {
       const next = { ...prev };
       delete next[institutionId];
       return next;
+    });
+    void deleteExamRecordsForInstitutionFromIndexedDb(institutionId);
+    setScheduledExamsByInst((prev) => {
+      if (!(institutionId in prev)) return prev;
+      const next = { ...prev };
+      delete next[institutionId];
+      return next;
+    });
+    setArchivedPdfs((prev) => {
+      const removed = prev.filter((item) => item.institutionId === institutionId);
+      removed.forEach((item) => void deletePdfBlobFromIndexedDb(item.id));
+      return prev.filter((item) => item.institutionId !== institutionId);
     });
 
     const nextActive = res.nextActiveInstitution;
@@ -1737,7 +2145,10 @@ export default function App() {
     const nextLoginMode: 'admin' | 'institution' =
       mode === 'admin' ? 'admin' : 'institution';
     const targetInst = nextLoginMode === 'admin' ? primaryAdminInstitution : inst;
-    handleSelectInstitution(targetInst);
+    const preserveRestored =
+      targetInst.id === activeInstitutionId ||
+      initialOmrSession?.institutionId === targetInst.id;
+    handleSelectInstitution(targetInst, { preserveActiveSession: preserveRestored });
     setLoginMode(nextLoginMode);
     setPortalOpen(false);
     setActiveTab('dashboard');
@@ -1794,6 +2205,225 @@ export default function App() {
     } finally {
       setExportBusy(false);
     }
+  };
+
+  const handleRestoreFromSnapshotFields = (fields: {
+    gradeId?: GradeLevelId;
+    studentAnswersRaw?: string;
+    answerKeyRaw?: string;
+    studentName?: string;
+    studentNumber?: string;
+    classroom?: string;
+    penaltyDivisor?: PenaltyDivisor;
+    examSourceMode?: ExamSourceMode;
+    bookletCode?: BookletCode;
+    examTitle?: string;
+    examDate?: string;
+    aiCoachSummary?: string;
+    subjectScopeId?: string;
+    publisherName?: string;
+  }) => {
+    const targetGrade = fields.gradeId ?? gradeId;
+    const nextProfile = getGradeProfile(targetGrade);
+    const nextBase = buildAutoExamQuestions(targetGrade, 'dengeli');
+    const nextBooklet: BookletCode = fields.bookletCode ?? cover.bookletCode;
+    const synced = syncBookletVariantsAndOpticalKeys(nextBase, nextBooklet, bookletOrderSeed);
+
+    setGradeId(targetGrade);
+    setMebOverride(null);
+    setBaseExamQuestions(nextBase);
+    setQuestions(synced.activeQuestions);
+    if (fields.examSourceMode) setExamSourceMode(fields.examSourceMode);
+    if (fields.studentAnswersRaw !== undefined) {
+      setStudentAnswersRaw(fields.studentAnswersRaw);
+    }
+    setAnswerKeyRaw(fields.answerKeyRaw?.trim() ? fields.answerKeyRaw : synced.activeAnswerKey);
+    if (fields.studentName !== undefined) setStudentName(fields.studentName);
+    if (fields.studentNumber !== undefined) setStudentNumber(fields.studentNumber);
+    if (fields.classroom !== undefined) setClassroom(fields.classroom);
+    const nextDivisor = fields.penaltyDivisor ?? nextProfile.penaltyDivisor;
+    setPenaltyDivisor(nextDivisor);
+    setAiCoachSummary(fields.aiCoachSummary);
+    setExternalPublisherConfig((prev) => ({
+      ...prev,
+      gradeId: targetGrade,
+      optionCount: nextProfile.optionCount,
+      selectedSubjectId: fields.subjectScopeId || 'all',
+      ...(fields.publisherName !== undefined ? { publisherName: fields.publisherName } : {}),
+    }));
+    setCover((prev) => ({
+      ...prev,
+      bookletCode: nextBooklet,
+      examTitle: fields.examTitle || nextProfile.examName,
+      examDate: fields.examDate || prev.examDate,
+      subtitle: buildGradeAppropriateSubtitle(nextProfile),
+      gradeLabel: nextProfile.shortLabel,
+      durationMinutes: nextProfile.durationMinutes,
+      questionCount: synced.activeQuestions.length,
+      penaltyRuleLabel: formatPenaltyRuleLabel(nextDivisor, true),
+      isSampleDemo: false,
+    }));
+    setRestoredSyntheticRecord(null);
+    setHasLiveAnalysis(Boolean((fields.studentAnswersRaw ?? studentAnswersRaw).trim()));
+    setEvalTick((t) => t + 1);
+    setActiveTab('reports');
+  };
+
+  const handleDownloadArchivedPdf = async (item: ArchivedPdfArtifact) => {
+    const storedBlob = await loadPdfBlobFromIndexedDb(item.id);
+    if (storedBlob) {
+      triggerDownload(storedBlob, item.fileName, { skipArchive: true });
+      showToast(`"${item.fileName}" kalıcı kasadan yeniden indirildi.`);
+      return;
+    }
+
+    if (
+      item.studentAnswersRaw?.trim() &&
+      (item.category === 'karne' || item.category === 'veli-raporu')
+    ) {
+      try {
+        const targetGrade = item.gradeId ?? gradeId;
+        const targetProfile = getGradeProfile(targetGrade);
+        const baseQs = buildAutoExamQuestions(targetGrade, 'dengeli');
+        const synced = syncBookletVariantsAndOpticalKeys(
+          baseQs,
+          item.bookletCode ?? 'A',
+          bookletOrderSeed
+        );
+        const scopedQs = buildScopedExamQuestions({
+          questions: synced.activeQuestions,
+          gradeProfile: targetProfile,
+          subjectScopeId: item.subjectScopeId,
+        });
+        const effKey = item.answerKeyRaw?.trim() || synced.activeAnswerKey;
+        const evaluated = evaluateOmrExam({
+          studentName: item.studentName || 'Öğrenci',
+          studentNumber: item.studentNumber8 || '',
+          classroom: item.classroom || defaultClassroomForGrade(targetGrade),
+          examTitle: item.examTitle || targetProfile.examName,
+          gradeId: targetGrade,
+          penaltyDivisor: item.penaltyDivisor ?? targetProfile.penaltyDivisor,
+          studentAnswers: parseAnswerString(
+            item.studentAnswersRaw,
+            scopedQs.length,
+            targetProfile.optionCount
+          ),
+          answerKey: parseAnswerString(effKey, scopedQs.length, targetProfile.optionCount),
+          questions: scopedQs,
+          bookletCode: item.bookletCode ?? 'A',
+          enforceQuestionBounds: true,
+        });
+        if (item.aiCoachSummary) {
+          evaluated.aiCoachSummary = item.aiCoachSummary;
+        }
+        const regenCover: CoverConfig = {
+          ...cover,
+          bookletCode: item.bookletCode ?? cover.bookletCode,
+          examTitle: item.examTitle || targetProfile.examName,
+          examDate: item.examDate || cover.examDate,
+          gradeLabel: targetProfile.shortLabel,
+          questionCount: scopedQs.length,
+          isSampleDemo: false,
+        };
+        const pdfBytes = await generateStudentReportCardPdf(evaluated, regenCover, targetProfile);
+        const regenBlob = uint8ArrayToPdfBlob(pdfBytes);
+        void savePdfBlobToIndexedDb(item.id, regenBlob);
+        triggerDownload(regenBlob, item.fileName, { skipArchive: true });
+        showToast(`"${item.fileName}" arşiv verisinden yeniden üretilip indirildi.`);
+        return;
+      } catch {
+        // fall through to notice
+      }
+    }
+
+    showToast('Bu PDF dosyasının çevrimdışı kopyası tarayıcı önbelleğinde bulunamadı.');
+  };
+
+  const handleRestoreArchivedAnalysis = (item: ArchivedPdfArtifact) => {
+    if (item.studentAnswersRaw?.trim()) {
+      handleRestoreFromSnapshotFields({
+        gradeId: item.gradeId,
+        studentAnswersRaw: item.studentAnswersRaw,
+        answerKeyRaw: item.answerKeyRaw,
+        studentName: item.studentName,
+        studentNumber: item.studentNumber8,
+        classroom: item.classroom,
+        penaltyDivisor: item.penaltyDivisor,
+        examSourceMode: item.examSourceMode,
+        bookletCode: item.bookletCode,
+        examTitle: item.examTitle,
+        examDate: item.examDate,
+        aiCoachSummary: item.aiCoachSummary,
+        subjectScopeId: item.subjectScopeId,
+      });
+      showToast(`${item.studentName || item.title} analizi geri açıldı.`);
+      return;
+    }
+    if (item.category === 'haftalik-liste') {
+      setActiveTab('weekly');
+    } else if (item.category === 'optik') {
+      setActiveTab('omr');
+    } else if (item.category === 'kitapcik') {
+      setActiveTab('generator');
+    } else {
+      setActiveTab('reports');
+    }
+    showToast(`${item.title} ilgili modülde açıldı.`);
+  };
+
+  const handleRestoreExamRecord = (rec: PersistedExamRecord) => {
+    if (rec.studentAnswersRaw?.trim()) {
+      setRestoredSyntheticRecord(null);
+      handleRestoreFromSnapshotFields({
+        gradeId: rec.gradeId,
+        studentAnswersRaw: rec.studentAnswersRaw,
+        answerKeyRaw: rec.answerKeyRaw,
+        studentName: rec.studentName,
+        studentNumber: rec.studentNumber8,
+        classroom: rec.classroom,
+        penaltyDivisor: rec.penaltyDivisor,
+        examSourceMode: rec.examSource === 'farkli-yayin' ? 'farkli-yayin' : 'kurum',
+        bookletCode: rec.bookletCode,
+        examTitle: rec.examTitle,
+        examDate: rec.examDate,
+        aiCoachSummary: rec.aiCoachSummary,
+        subjectScopeId: rec.subjectScopeId,
+        publisherName: rec.publisherName,
+      });
+      showToast(`${rec.studentName} — okutulmuş optik analizi tek tıkla karneye dönüştürüldü.`);
+      return;
+    }
+    setStudentName(rec.studentName);
+    setStudentNumber(rec.studentNumber8);
+    setClassroom(rec.classroom);
+    setGradeId(rec.gradeId);
+    setCover((prev) => ({
+      ...prev,
+      examTitle: rec.examTitle,
+      examDate: rec.examDate,
+      bookletCode: rec.bookletCode || prev.bookletCode,
+      isSampleDemo: false,
+    }));
+    setAiCoachSummary(rec.aiCoachSummary);
+    setRestoredSyntheticRecord(rec);
+    setHasLiveAnalysis(true);
+    setActiveTab('reports');
+    showToast(`${rec.studentName} — Analiz Kasası kaydı tek tıkla karneye dönüştürüldü.`);
+  };
+
+  const handleDeleteArchivedPdf = (id: string) => {
+    setArchivedPdfs((prev) => prev.filter((item) => item.id !== id));
+    void deletePdfBlobFromIndexedDb(id);
+    showToast('Arşivlenmiş PDF kaydı kasadan silindi.');
+  };
+
+  const handleDeleteExamRecord = (id: string) => {
+    setExamHistoryByInst((prev) => ({
+      ...prev,
+      [activeInstitution.id]: (prev[activeInstitution.id] ?? []).filter((r) => r.id !== id),
+    }));
+    void deleteExamRecordFromIndexedDb(id);
+    showToast('Okutulan sınav analiz kaydı Analiz Kasası geçmişinden silindi.');
   };
 
   const handleDownloadSpecificBookletPdf = async (
@@ -2007,15 +2637,21 @@ export default function App() {
     }
   };
 
-  const handleDownloadRegisteredOpticalPdf = async () => {
-    const instStudents = students.filter((s) => s.institutionId === activeInstitution.id);
-    if (instStudents.length === 0) {
-      showToast('Kayıtlı öğrenci bulunamadı; önce öğrenci ekleyin.');
+  const handleDownloadRegisteredOpticalPdf = async (
+    selectedStudentsOverride?: StudentRecord[]
+  ) => {
+    const hasCustomSelection =
+      Array.isArray(selectedStudentsOverride) && selectedStudentsOverride.length > 0;
+    const targetStudents = hasCustomSelection
+      ? selectedStudentsOverride
+      : students.filter((s) => s.institutionId === activeInstitution.id);
+    if (targetStudents.length === 0) {
+      showToast('Kayıtlı veya seçili öğrenci bulunamadı; önce öğrenci ekleyin veya seçin.');
       return;
     }
     setExportBusy(true);
     try {
-      const entries = instStudents.map((stu, idx) => ({
+      const entries = targetStudents.map((stu, idx) => ({
         bookletCode:
           stu.assignedBookletCode && BOOKLET_CODES.includes(stu.assignedBookletCode)
             ? stu.assignedBookletCode
@@ -2040,12 +2676,15 @@ export default function App() {
         entries,
       });
       const blob = uint8ArrayToPdfBlob(bytes);
+      const filePrefix = hasCustomSelection
+        ? 'Secili-Sinif-Ve-Ogrenciler-Optik'
+        : 'Kayitli-Ogrenciler-ABCD-Optik';
       triggerDownload(
         blob,
-        `Kayitli-Ogrenciler-ABCD-Optik-${entries.length}-Sayfa-${activeInstitution.code8}.pdf`
+        `${filePrefix}-${entries.length}-Sayfa-${activeInstitution.code8}.pdf`
       );
       showToast(
-        `${entries.length} kayıtlı öğrenci için A-B-C-D kitapçıklı kişiye özel optik formlar PDF olarak indirildi.`
+        `${entries.length} ${hasCustomSelection ? 'seçili ' : 'kayıtlı '}öğrenci için A-B-C-D kitapçıklı kişiye özel optik formlar (${entries.length} sayfa PDF) indirildi.`
       );
     } catch (err) {
       console.error('Kayıtlı öğrenci optik PDF hatası:', err);
@@ -3099,6 +3738,12 @@ export default function App() {
               calendarEvents={calendarEvents}
               onBulkScheduleRemedials={handleBulkAddCalendarEvents}
               isPrivateAdminMode={loginMode === 'admin'}
+              archivedPdfs={archivedPdfs}
+              onDownloadArchivedPdf={handleDownloadArchivedPdf}
+              onRestoreArchivedAnalysis={handleRestoreArchivedAnalysis}
+              onRestoreExamRecord={handleRestoreExamRecord}
+              onDeleteArchivedPdf={handleDeleteArchivedPdf}
+              onDeleteExamRecord={handleDeleteExamRecord}
             />
           )}
 
@@ -3107,6 +3752,7 @@ export default function App() {
               institutionId={activeInstitution.id}
               institutionName={activeInstitution.name}
               activeInstitution={activeInstitution}
+              institutions={institutions}
               gradeProfile={gradeProfile}
               questions={omrActiveQuestions}
               studentAnswersRaw={studentAnswersRaw}
@@ -3208,6 +3854,7 @@ export default function App() {
                 if (override?.answerKeyRaw !== undefined) {
                   setAnswerKeyRaw(effectiveAnswerKey);
                 }
+                setRestoredSyntheticRecord(null);
                 setEvalTick((t) => t + 1);
                 setHasLiveAnalysis(true);
 
@@ -3292,10 +3939,12 @@ export default function App() {
                     net: m.net,
                     accuracyPct: m.accuracyPct,
                   })),
+                  studentAnswersRaw: effectiveStudentAnswers,
+                  answerKeyRaw: effectiveAnswerKey,
+                  penaltyDivisor,
+                  aiCoachSummary,
                 };
 
-                const existingForInst = examHistoryByInst[activeInstitution.id] ?? [];
-                const isFirstExamForInst = existingForInst.length === 0;
                 if (!cover.isSampleDemo) {
                   setExamHistoryByInst((prev) => {
                     const currentList = prev[activeInstitution.id] ?? [];
@@ -3317,6 +3966,7 @@ export default function App() {
                       [activeInstitution.id]: nextList,
                     };
                   });
+                  void saveExamRecordToIndexedDb(newRecord);
 
                   setWeeklyEntriesByInst((prev) => ({
                     ...prev,
@@ -3344,16 +3994,67 @@ export default function App() {
                   );
                 }
                 showToast(
-                  isFirstExamForInst
-                    ? 'İlk deneme kaydı başarıyla işlendi ve kurum karneleri güncellendi.'
-                    : 'Optik form cevap anahtarıyla karşılaştırıldı ve tüm karneler güncellendi.'
+                  'Optik form cevap anahtarıyla karşılaştırıldı; kurum/sınıf sıralaması ve tüm karneler güncellendi.'
                 );
+              }}
+              onCommitOmrBatchRecords={(batchRecords, summaryMsg) => {
+                if (!batchRecords || batchRecords.length === 0) return;
+                setExamHistoryByInst((prev) => {
+                  const currentList = prev[activeInstitution.id] ?? [];
+                  const nextList = [...currentList];
+                  batchRecords.forEach((rec) => {
+                    const dupIdx = nextList.findIndex(
+                      (r) =>
+                        r.studentId === rec.studentId &&
+                        r.examTitle === rec.examTitle &&
+                        r.examDate === rec.examDate &&
+                        r.totalQuestions === rec.totalQuestions &&
+                        r.subjectScopeId === rec.subjectScopeId &&
+                        (r.prizeExamId || '') === (rec.prizeExamId || '')
+                    );
+                    if (dupIdx >= 0) {
+                      nextList[dupIdx] = rec;
+                    } else {
+                      nextList.push(rec);
+                    }
+                  });
+                  return {
+                    ...prev,
+                    [activeInstitution.id]: nextList,
+                  };
+                });
+                void saveExamRecordsBatchToIndexedDb(batchRecords);
+                setWeeklyEntriesByInst((prev) => {
+                  let nextEntries = prev[activeInstitution.id] ?? [];
+                  batchRecords.forEach((rec) => {
+                    nextEntries = syncExamRecordToWeeklyEntries(
+                      nextEntries,
+                      rec,
+                      weeklyQuestionCount
+                    );
+                  });
+                  return {
+                    ...prev,
+                    [activeInstitution.id]: nextEntries,
+                  };
+                });
+                if (summaryMsg) {
+                  showToast(summaryMsg);
+                }
               }}
               onGoToReports={() => setActiveTab('reports')}
               onDownloadOpticalPdf={handleDownloadOpticalPdf}
               onDownloadAllOpticalPdf={handleDownloadAllOpticalPdf}
               onDownloadAllOpticalZip={handleDownloadAllOpticalZip}
               onDownloadRegisteredOpticalPdf={handleDownloadRegisteredOpticalPdf}
+              archivedPdfs={archivedPdfs}
+              examHistory={activeInstExamHistory}
+              hasLiveAnalysis={hasLiveAnalysis}
+              onDownloadArchivedPdf={handleDownloadArchivedPdf}
+              onRestoreArchivedAnalysis={handleRestoreArchivedAnalysis}
+              onRestoreExamRecord={handleRestoreExamRecord}
+              onDeleteArchivedPdf={handleDeleteArchivedPdf}
+              onDeleteExamRecord={handleDeleteExamRecord}
             />
           )}
 
@@ -3420,6 +4121,10 @@ export default function App() {
               onDownloadAllOpticalPdf={handleDownloadAllOpticalPdf}
               examSourceMode={examSourceMode}
               externalKeys={externalPublisherConfig.answerKeys}
+              publisherPresets={publisherPresets}
+              onAddPublisherPreset={(preset) => {
+                setPublisherPresets((prev) => [preset, ...prev]);
+              }}
               onAutoAssignRegisteredStudents={() => handleAutoAssignRegisteredStudents()}
               onDownloadZip={handleDownloadZip}
               onDownloadSourceZip={handleDownloadSourceZip}
@@ -3566,6 +4271,100 @@ export default function App() {
                 }
               }}
               onOpenOmr={() => handleTabNavigation('omr', 'omr')}
+              scheduledExams={scheduledExamsByInst[activeInstitution.id] ?? []}
+              onCreateScheduledExam={(plan, options) => {
+                setScheduledExamsByInst((prev) => ({
+                  ...prev,
+                  [activeInstitution.id]: [plan, ...(prev[activeInstitution.id] ?? [])],
+                }));
+                if (plan.category === 'odullu' && options?.syncToPrizeList !== false) {
+                  const prizeDef = convertScheduledPlanToPrizeExam(plan);
+                  setPrizeExamsByInst((prev) => ({
+                    ...prev,
+                    [activeInstitution.id]: [prizeDef, ...(prev[activeInstitution.id] ?? [])],
+                  }));
+                  setActivePrizeExamId(prizeDef.id);
+                }
+                if (options?.syncToCalendar !== false) {
+                  const firstGrade = plan.grades[0] ?? gradeId;
+                  const calEvent: EducationCalendarEvent = {
+                    id: `cal-${plan.id}`,
+                    institutionId: activeInstitution.id,
+                    title: `${plan.title} (${SCHEDULED_EXAM_CATEGORY_LABELS[plan.category]})`,
+                    date: plan.examDate,
+                    time: '10:00',
+                    gradeId: firstGrade,
+                    type: 'deneme-sinavi',
+                    classroom: plan.grades.map((g) => `${g}.S`).join(', ') || classroom,
+                    note: `${formatTurkishDateWithWeekday(plan.examDate)} · ${
+                      plan.sourceMode === 'farkli-yayin'
+                        ? plan.publisherName || 'Farklı Yayın'
+                        : 'Kurum Denemesi'
+                    }${plan.prizeDescription ? ` · Ödül: ${plan.prizeDescription}` : ''}`,
+                  };
+                  setCalendarEvents((prev) => [calEvent, ...prev]);
+                }
+                showToast(
+                  `${formatTurkishDateWithWeekday(plan.examDate)} için ${SCHEDULED_EXAM_CATEGORY_LABELS[plan.category]} planlandı: ${plan.title}`
+                );
+              }}
+              onDeleteScheduledExam={(id) => {
+                const target = (scheduledExamsByInst[activeInstitution.id] ?? []).find(
+                  (p) => p.id === id
+                );
+                setScheduledExamsByInst((prev) => ({
+                  ...prev,
+                  [activeInstitution.id]: (prev[activeInstitution.id] ?? []).filter(
+                    (p) => p.id !== id
+                  ),
+                }));
+                if (target?.linkedPrizeExamId) {
+                  setPrizeExamsByInst((prev) => ({
+                    ...prev,
+                    [activeInstitution.id]: (prev[activeInstitution.id] ?? []).filter(
+                      (p) => p.id !== target.linkedPrizeExamId
+                    ),
+                  }));
+                  if (activePrizeExamId === target.linkedPrizeExamId) {
+                    setActivePrizeExamId(null);
+                  }
+                }
+                showToast('Planlanan deneme kaydı kaldırıldı.');
+              }}
+              onOpenScheduledExamInOmr={(plan) => {
+                const nextGrade = plan.grades[0];
+                if (nextGrade && nextGrade !== gradeId) {
+                  syncGradeForStudent(nextGrade, { preserveAnswers: true });
+                }
+                setCover((prev) => ({
+                  ...prev,
+                  examTitle: plan.title,
+                  examDate: formatIsoDateToTurkish(plan.examDate),
+                }));
+                if (plan.sourceMode === 'farkli-yayin') {
+                  setExamSourceMode('farkli-yayin');
+                  setExternalPublisherConfig((prev) => ({
+                    ...prev,
+                    examTitle: plan.title,
+                    ...(plan.publisherName ? { publisherName: plan.publisherName } : {}),
+                    ...(plan.bookletMode ? { bookletMode: plan.bookletMode } : {}),
+                    ...(plan.questionCount ? { questionCount: plan.questionCount } : {}),
+                  }));
+                } else {
+                  setExamSourceMode('kurum');
+                  if (plan.questionCount) {
+                    setExternalPublisherConfig((prev) => ({
+                      ...prev,
+                      questionCount: plan.questionCount,
+                    }));
+                  }
+                }
+                if (plan.linkedPrizeExamId) {
+                  setActivePrizeExamId(plan.linkedPrizeExamId);
+                }
+                handleTabNavigation('omr', 'omr');
+                showToast(`${plan.title} Optik Okuma (OMR) ekranında açıldı.`);
+              }}
             />
           )}
 
@@ -3597,6 +4396,17 @@ export default function App() {
               onOpenWeeklyList={() => handleTabNavigation('weekly')}
               onOpenOmr={() => handleTabNavigation('omr', 'omr')}
               onOpenOpenEndedTab={() => handleTabNavigation('omr', 'open-ended')}
+              archivedPdfs={archivedPdfs}
+              publisherName={
+                examSourceMode === 'farkli-yayin'
+                  ? externalPublisherConfig.publisherName?.trim() || undefined
+                  : activePrizeExam?.publisherName
+              }
+              onDownloadArchivedPdf={handleDownloadArchivedPdf}
+              onRestoreArchivedAnalysis={handleRestoreArchivedAnalysis}
+              onRestoreExamRecord={handleRestoreExamRecord}
+              onDeleteArchivedPdf={handleDeleteArchivedPdf}
+              onDeleteExamRecord={handleDeleteExamRecord}
             />
           )}
 

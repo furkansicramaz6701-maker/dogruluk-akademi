@@ -33,6 +33,7 @@ import {
   DynamicSourceMix,
   ExamQuestion,
   ExamSourceMode,
+  ExternalPublisherExamPreset,
   GradeLevelId,
   GradeProfile,
   Institution,
@@ -67,6 +68,9 @@ import {
 } from '../utils/examPdfParser';
 import { filterGradeProfilesByInstitution } from '../utils/institutionCodes';
 import {
+  DEFAULT_EXTERNAL_PUBLISHER_PRESETS,
+} from '../utils/externalPublisherLibrary';
+import {
   DEFAULT_WATERMARK_PRESETS,
   deleteWatermarkPreset as deleteWatermarkPresetFromList,
   resolvePdfWatermarkConfig,
@@ -75,6 +79,7 @@ import {
 import { BatchBookletPanel } from './BatchBookletPanel';
 import { BookletVariantSelector } from './BookletVariantSelector';
 import { Cover3DPreview } from './Cover3DPreview';
+import { MultiPublisherBatchPanel } from './MultiPublisherBatchPanel';
 import { PdfWatermarkStudio } from './PdfWatermarkStudio';
 import { QuestionVisualPreview } from './QuestionVisualPreview';
 import { TextbookExamPanel } from './TextbookExamPanel';
@@ -131,6 +136,8 @@ interface ExamGeneratorViewProps {
   onDownloadAllOpticalPdf?: () => Promise<void>;
   examSourceMode?: ExamSourceMode;
   externalKeys?: Partial<Record<BookletCode, string>>;
+  publisherPresets?: ExternalPublisherExamPreset[];
+  onAddPublisherPreset?: (preset: ExternalPublisherExamPreset) => void;
   onAutoAssignRegisteredStudents?: () => void;
   onDownloadZip: () => Promise<void>;
   onDownloadSourceZip: () => Promise<void>;
@@ -198,6 +205,8 @@ export function ExamGeneratorView({
   onDownloadAllOpticalPdf,
   examSourceMode = 'kurum',
   externalKeys,
+  publisherPresets,
+  onAddPublisherPreset,
   onAutoAssignRegisteredStudents,
   onDownloadZip,
   onDownloadSourceZip,
@@ -920,6 +929,19 @@ export function ExamGeneratorView({
             <BookOpenCheck className="w-3.5 h-3.5" aria-hidden="true" />
             <span>5. Ders Kitabı PDF (Deneme / Yazılı Paneli)</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              document
+                .getElementById('multi-publisher-batch-section')
+                ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            data-testid="quick-open-multi-publisher-btn"
+            className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>6. Çoklu Yayın Birleştirici (Toplu PDF)</span>
+          </button>
         </div>
       </div>
 
@@ -1266,6 +1288,49 @@ export function ExamGeneratorView({
           </div>
         </section>
       </div>
+
+      {/* ÇOKLU HARİCİ YAYIN & SINAV KAYNAĞI BİRLEŞTİRİCİ (TOPLU KİTAPÇIK MODU) */}
+      <MultiPublisherBatchPanel
+        gradeProfile={gradeProfile}
+        cover={cover}
+        publisherPresets={
+          publisherPresets && publisherPresets.length > 0
+            ? publisherPresets
+            : DEFAULT_EXTERNAL_PUBLISHER_PRESETS
+        }
+        mebOverride={mebOverride}
+        customBank={customBank}
+        bookletOrderSeed={bookletOrderSeed}
+        exportBusy={exportBusy}
+        onAddCustomPublisherPreset={onAddPublisherPreset}
+        onApplyConsolidatedExam={({
+          questions: consolidatedQs,
+          consolidatedTitle,
+          consolidatedSubtitle,
+          consolidatedReminders,
+          sourceCount,
+          sourceLabels,
+        }) => {
+          setErrorMsg(null);
+          onUpdateQuestions(consolidatedQs);
+          onUpdateCover({
+            examTitle: consolidatedTitle,
+            subtitle: consolidatedSubtitle,
+            gradeLabel: gradeProfile.shortLabel,
+            questionCount: consolidatedQs.length,
+            reminders:
+              consolidatedReminders.length > 0 ? consolidatedReminders : cover.reminders,
+          });
+          setNotice(
+            `${sourceCount} kaynaktan (${sourceLabels.join(', ')}) toplam ${consolidatedQs.length} soruluk birleşik kitapçık aktif sınava uygulandı.`
+          );
+        }}
+        onNotice={(msg) => {
+          setErrorMsg(null);
+          setNotice(msg);
+        }}
+        onError={(msg) => setErrorMsg(msg)}
+      />
 
       {/* PDF FİLİGRAN EKLEME & DÜZELTME STÜDYOSU */}
       <PdfWatermarkStudio
@@ -2476,7 +2541,7 @@ export function ExamGeneratorView({
                   Soru {q.number} · {q.subject} · {q.topic}
                 </span>
                 <span style={{ color: 'var(--accent-primary)' }}>
-                  {q.difficulty} · {q.source}
+                  {q.difficulty} · {q.publisherName ? `${q.publisherName} (${q.source})` : q.source}
                 </span>
               </div>
               {q.visual && <QuestionVisualPreview visual={q.visual} compact />}

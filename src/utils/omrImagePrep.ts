@@ -7,6 +7,8 @@ export interface SafeOmrParseResult {
   status: number;
   answersString: string;
   detectedCount: number;
+  rawKeyText?: string;
+  formattedKeyText?: string;
   bookletCode?: BookletCode;
   bookletKeys: Partial<Record<BookletCode, string>>;
   detectedSubject?: string;
@@ -81,39 +83,66 @@ export function resolveTargetKeyBooklet(params: {
   return params.activeBookletCode;
 }
 
+function mapAnswerToken(ch: string, allowed: ReadonlySet<string>): string | null {
+  if (allowed.has(ch)) return ch;
+  if (ch === '-' || ch === '*' || ch === '?' || ch === '_' || ch === 'X' || ch === 'E') {
+    return '-';
+  }
+  return null;
+}
+
 /**
- * Cleans Gemini/OCR answer outputs that may include numbering ("1-A 2.B 3: -"),
- * whitespace, or multi-mark placeholders into a contiguous answer string.
+ * Cleans Gemini/OCR answer outputs that may include numbering ("1-A 2.B 3: -", "1 A"),
+ * Turkish header prose ("MATEMATIK CEVAP ANAHTARI"), whitespace, or multi-mark placeholders
+ * into a contiguous answer string without scraping letters from prose words.
  */
 export function normalizeDetectedAnswersString(
   raw: string,
   expectedCount: number,
   optionCount: 4 | 5
 ): string {
-  const allowed = optionCount === 4 ? new Set(['A', 'B', 'C', 'D']) : new Set(['A', 'B', 'C', 'D', 'E']);
-  const source = (raw || '').toUpperCase().trim();
+  const allowed =
+    optionCount === 4 ? new Set(['A', 'B', 'C', 'D']) : new Set(['A', 'B', 'C', 'D', 'E']);
+  const source = (raw || '').toLocaleUpperCase('tr-TR').trim();
   if (!source) return '';
 
-  const numberedPairRegex = /(?:^|[\s,;|])\d{1,3}\s*[.):\-–]\s*([A-E\-*X?_])/g;
+  // Match numbered answer pairs like "1-A", "2.B", "3:C", "4) D", "1 A", "SORU 5: B"
+  const numberedPairRegex =
+    /(?:^|[\s,;|/])(?:SORU\s*)?\d{1,3}\s*(?:[.):\-–|]|\s+)\s*([A-E\-*X?_])(?=$|[\s,;|./)])/g;
   const numberedTokens: string[] = [];
   let match: RegExpExecArray | null;
   while ((match = numberedPairRegex.exec(source)) !== null) {
-    const ch = match[1];
-    if (allowed.has(ch)) {
-      numberedTokens.push(ch);
-    } else if (ch === '-' || ch === '*' || ch === '?' || ch === '_' || ch === 'X' || ch === 'E') {
-      numberedTokens.push('-');
-    }
+    const mapped = mapAnswerToken(match[1], allowed);
+    if (mapped) numberedTokens.push(mapped);
   }
 
-  let result = '';
-  if (numberedTokens.length >= Math.max(3, Math.floor(expectedCount * 0.25))) {
-    result = numberedTokens.join('');
-  } else {
-    // Strip leading question numbers like "1.A" or "12)B" first, then collect answer characters
-    const strippedNumbers = source.replace(/(?:^|[\s,;|])\d{1,3}\s*[.):\-–]?\s*(?=[A-E\-*?_])/g, '');
-    const out: string[] = [];
-    for (const ch of strippedNumbers) {
+  // Always prefer explicit numbered tokens when at least 2 numbered items exist,
+  // even if the photographed key has fewer items than expectedCount.
+  if (numberedTokens.length >= 2) {
+    const result = numberedTokens.join('');
+    return expectedCount > 0 ? result.slice(0, expectedCount) : result;
+  }
+
+  // Remove Turkish prose/header words that contain non-answer letters (e.g. MATEMATIK, CEVAP, ANAHTARI)
+  // while keeping pure answer runs ("ABCDABCD") and single-letter tokens ("a", "b", "-").
+  const nonAnswerWordCheck =
+    optionCount === 4 ? /^[A-E\-*?_]+$/ : /^[A-E\-*?_]+$/;
+  const cleanedWords = source
+    .replace(/(?:^|[\s,;|])\d{1,3}\s*[.):\-–]?\s*(?=[A-E\-*?_])/g, ' ')
+    .split(/[\s,;|]+/)
+    .map((token) => (token.length > 1 ? token.replace(/^[:.)\-–]+|[:.)\-–]+$/g, '') : token))
+    .filter((token) => {
+      if (!token) return false;
+      if (token.length === 1) {
+        return mapAnswerToken(token, allowed) !== null;
+      }
+      // Multi-char token is kept ONLY if every character is an answer/blank symbol
+      return nonAnswerWordCheck.test(token);
+    });
+
+  const out: string[] = [];
+  for (const word of cleanedWords) {
+    for (const ch of word) {
       if (allowed.has(ch)) {
         out.push(ch);
       } else if (ch === '-' || ch === '*' || ch === '?' || ch === '_') {
@@ -122,10 +151,87 @@ export function normalizeDetectedAnswersString(
         out.push('-');
       }
     }
-    result = out.join('');
   }
 
+  const result = out.join('');
   return expectedCount > 0 ? result.slice(0, expectedCount) : result;
+}
+
+/**
+ * Formats a normalized answer key string into human-readable numbered text
+ * (e.g. "1-A  2-B  3-C ..."), optionally grouped by subject sections.
+ */
+export function formatAnswerKeyAsReadableText(
+  answersString: string,
+  options?: {
+    bookletCode?: BookletCode;
+    subjectName?: string;
+    subjectSlices?: Array<{ name: string; count: number }>;
+    perLine?: number;
+  }
+): string {
+  const clean = (answersString || '')
+    .toUpperCase()
+    .replace(/[^A-E\-*?_]/g, '')
+    .replace(/[*?_]/g, '-');
+  if (!clean) return '';
+
+  const perLine = Math.max(4, Math.min(10, options?.perLine ?? 5));
+  const lines: string[] = [];
+
+  if (options?.bookletCode || options?.subjectName) {
+    const headerParts: string[] = [];
+    if (options.bookletCode) headerParts.push(`${options.bookletCode} Kitapçığı`);
+    if (options.subjectName) headerParts.push(options.subjectName);
+    lines.push(`[${headerParts.join(' · ')} — ${clean.length} Soru]`);
+  }
+
+  const formatChunk = (slice: string, startNumber: number): string[] => {
+    const chunkLines: string[] = [];
+    for (let i = 0; i < slice.length; i += perLine) {
+      const rowItems: string[] = [];
+      for (let j = i; j < Math.min(i + perLine, slice.length); j += 1) {
+        rowItems.push(`${startNumber + j}-${slice[j]}`);
+      }
+      chunkLines.push(rowItems.join('  '));
+    }
+    return chunkLines;
+  };
+
+  if (options?.subjectSlices && options.subjectSlices.length > 0 && !options.subjectName) {
+    let cursor = 0;
+    for (const sec of options.subjectSlices) {
+      if (cursor >= clean.length) break;
+      const take = Math.min(sec.count, clean.length - cursor);
+      if (take <= 0) continue;
+      lines.push(`${sec.name} (${cursor + 1}-${cursor + take}):`);
+      lines.push(...formatChunk(clean.slice(cursor, cursor + take), cursor + 1));
+      cursor += take;
+    }
+    if (cursor < clean.length) {
+      lines.push(`Diğer (${cursor + 1}-${clean.length}):`);
+      lines.push(...formatChunk(clean.slice(cursor), cursor + 1));
+    }
+  } else {
+    lines.push(...formatChunk(clean, 1));
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Parses an edited photo-to-text transcription back into a contiguous answer key string.
+ */
+export function parseFormattedAnswerKeyText(
+  text: string,
+  expectedCount: number,
+  optionCount: 4 | 5
+): string {
+  const withoutBracketHeaders = (text || '')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\[.*\]$/, '').replace(/^[^:\n]+:\s*$/, ''))
+    .join('\n');
+  return normalizeDetectedAnswersString(withoutBracketHeaders, expectedCount, optionCount);
 }
 
 export function safeParseOmrApiResponse(status: number, rawText: string): SafeOmrParseResult {
@@ -196,6 +302,15 @@ export function safeParseOmrApiResponse(status: number, rawText: string): SafeOm
       ? parsed.detectedCount
       : answersString.length;
 
+  const rawKeyText =
+    typeof parsed.rawKeyText === 'string' && parsed.rawKeyText.trim()
+      ? parsed.rawKeyText.trim()
+      : undefined;
+  const formattedKeyText =
+    typeof parsed.formattedKeyText === 'string' && parsed.formattedKeyText.trim()
+      ? parsed.formattedKeyText.trim()
+      : undefined;
+
   const rawStudentNo =
     typeof parsed.detectedStudentNumber === 'string'
       ? parsed.detectedStudentNumber.replace(/\D/g, '').slice(0, 8)
@@ -206,6 +321,8 @@ export function safeParseOmrApiResponse(status: number, rawText: string): SafeOm
     status,
     answersString,
     detectedCount,
+    rawKeyText,
+    formattedKeyText,
     bookletCode: normalizeBookletCodeCandidate(
       typeof parsed.bookletCode === 'string' ? parsed.bookletCode : undefined
     ),

@@ -198,10 +198,8 @@ export function ReportsAnalysisChart({
               {studentDisplayName} · {gradeProfile.shortLabel}
               {institutionName ? ` · ${institutionName}` : ''} ·{' '}
               {dataset.isLiveData
-                ? dataset.checkpoints.length === 1
-                  ? '1. Deneme (İlk Kayıt) · Canlı Sınav & Kazanım Analizi'
-                  : 'Canlı Sınav & Kazanım Analizi'
-                : 'Henüz deneme yapılmamış — İlk deneme kaydı bekleniyor'}
+                ? 'Canlı Sınav & Kazanım Analizi'
+                : 'Henüz deneme yapılmamış — Optik veya toplu yükleme bekleniyor'}
             </p>
           </div>
         </div>
@@ -354,7 +352,7 @@ export function ReportsAnalysisChart({
               <CalendarRange className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} aria-hidden="true" />
               <span>
                 {dataset.checkpoints.length === 1
-                  ? '1. Deneme (İlk Kayıt)'
+                  ? 'Güncel Sınav Analizi'
                   : periodMode === 'donemlik'
                     ? `Dönemlik Sınav Seyri (${Math.max(1, dataset.checkpoints.length)} Adım)`
                     : 'Yıllık Akademik Takvim Seyri (Eylül – Haziran)'}

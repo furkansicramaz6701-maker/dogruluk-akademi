@@ -428,10 +428,10 @@ export function NetProgressionChart({
           style={{ borderColor: 'var(--border-subtle)' }}
         >
           <div className="text-sm font-bold">
-            Henüz deneme yapılmamış — İlk deneme kaydı bekleniyor
+            Henüz değerlendirilmiş deneme sonucu bulunmuyor
           </div>
           <p className="text-xs max-w-xl mx-auto" style={{ color: 'var(--text-secondary)' }}>
-            {activeInstitution.name} için kayıtlı bir deneme sonucu bulunmuyor. Optik Okuma modülünden ilk deneme değerlendirildiğinde “1. Deneme (İlk Kayıt)” burada otomatik grafik olarak oluşur.
+            {activeInstitution.name} için kayıtlı bir deneme sonucu bulunmuyor. Optik Okuma veya Çoklu Görsel Yükleme modülünden deneme değerlendirildiğinde sınıf ve kurum net grafiği burada otomatik oluşur.
           </p>
         </div>
       ) : (

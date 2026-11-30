@@ -134,9 +134,9 @@ export function QrKeyIntegrationPanel({
       generatedTeacherToken,
       {
         width: 112,
-        margin: 1,
+        margin: 2,
         errorCorrectionLevel: 'L',
-        color: { dark: '#4c0519', light: '#ffffff' },
+        color: { dark: '#000000', light: '#ffffff' },
       },
       () => {
         // Ignore non-fatal render edge cases

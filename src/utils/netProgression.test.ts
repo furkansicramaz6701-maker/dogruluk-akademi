@@ -158,7 +158,7 @@ test('buildGradeNetProgression returns zero points when examHistory is empty in 
         studentNumber8: '48192034',
         classroom: '7-A',
         gradeId: '7',
-        examTitle: 'Matematik 12 Soruluk İlk Kayıt',
+        examTitle: 'Matematik 12 Soruluk Deneme',
         examDate: '26.11.2026',
         createdAt: '2026-11-26T10:00:00.000Z',
         totalQuestions: 12,
@@ -185,7 +185,7 @@ test('buildGradeNetProgression returns zero points when examHistory is empty in 
   });
 
   assert.equal(firstLive.points.length, 1);
-  assert.equal(firstLive.points[0].shortLabel, '1. İlk Deneme');
+  assert.equal(firstLive.points[0].shortLabel, '1. Deneme');
   assert.equal(firstLive.summary.latestInstitutionNet, 9.67);
   assert.equal(firstLive.summary.evaluatedStudentCount, 1);
 });

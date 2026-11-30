@@ -64,7 +64,7 @@ export function Cover3DPreview({ cover }: Cover3DPreviewProps) {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => {
@@ -100,7 +100,7 @@ export function Cover3DPreview({ cover }: Cover3DPreviewProps) {
       {/* 3D Perspective Stage */}
       <div className="perspective-stage py-4 flex items-center justify-center overflow-hidden">
         <div
-          className="booklet-3d relative w-[326px] sm:w-[360px] h-[495px]"
+          className="booklet-3d relative w-full max-w-[326px] sm:w-[360px] sm:max-w-[360px] h-[495px]"
           style={{
             transform: `rotateX(${angleX}deg) rotateY(${effectiveRotateY}deg)`,
           }}
@@ -325,7 +325,7 @@ export function Cover3DPreview({ cover }: Cover3DPreviewProps) {
                 </div>
 
                 {/* 3D Layered Furkan Calligraphic Digital Signature */}
-                <div className="shrink-0">
+                <div className="min-w-0 max-w-[180px] sm:max-w-none flex justify-end overflow-hidden">
                   <FurkanDigitalSignature
                     signatureName={cover.signatureName}
                     signatureTitle={cover.signatureTitle}

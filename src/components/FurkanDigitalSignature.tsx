@@ -50,7 +50,7 @@ export function FurkanDigitalSignature({
         : '';
 
   return (
-    <div className="inline-flex items-center gap-2.5 select-none">
+    <div className="inline-flex items-center gap-2.5 select-none min-w-0 max-w-full">
       {showSealStamp && (
         <div
           className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 border-2 shadow-sm"
@@ -75,7 +75,7 @@ export function FurkanDigitalSignature({
         </div>
       )}
 
-      <div className="text-center leading-tight">
+      <div className="text-center leading-tight min-w-0 max-w-full">
         <svg
           width={dims.w}
           height={dims.h}
@@ -83,7 +83,7 @@ export function FurkanDigitalSignature({
           fill="none"
           role="img"
           aria-label={`${signatureName} Orijinal 3D Dijital İmza`}
-          className="mx-auto overflow-visible"
+          className="mx-auto max-w-full overflow-visible"
         >
           <defs>
             <linearGradient id={`ink-${uid}`} x1="0%" y1="0%" x2="100%" y2="25%">
@@ -178,11 +178,11 @@ export function FurkanDigitalSignature({
           <circle cx="96" cy="14" r="2.6" fill={goldColor} />
         </svg>
 
-        <div className={`text-[11px] font-extrabold tracking-tight leading-none ${textMainClass}`}>
+        <div className={`text-[11px] font-extrabold tracking-tight leading-none truncate ${textMainClass}`}>
           {signatureName} · <span style={{ color: tone === 'dark' ? '#fde047' : primaryColor }}>3D Dijital İmza</span>
         </div>
         <div
-          className={`text-[9px] font-mono-num mt-0.5 ${textMutedClass}`}
+          className={`text-[9px] font-mono-num mt-0.5 truncate ${textMutedClass}`}
           style={tone === 'theme' ? { color: 'var(--text-secondary)' } : undefined}
         >
           {signatureTitle} · Kod: {institutionCode8}

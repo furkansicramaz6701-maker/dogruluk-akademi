@@ -185,7 +185,7 @@ export function MultiExamComparativeChart({
           <div>
             <h3 id="multi-exam-comparative-heading" className="text-base font-extrabold">
               {isFirstExamOnly
-                ? `İlk Deneme Kaydı & Gelişim Takibi (${subjectLabel})`
+                ? `Güncel Deneme Analizi (${subjectLabel})`
                 : `Son ${dataset.examPoints.length} Sınav Karşılaştırmalı Gelişim (${subjectLabel})`}
             </h3>
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
@@ -296,7 +296,7 @@ export function MultiExamComparativeChart({
           </div>
           {isFirstExamOnly ? (
             <div className="text-lg font-extrabold font-mono-num mt-0.5" style={{ color: 'var(--accent-primary)' }}>
-              İlk Deneme Kaydı
+              Güncel Deneme
             </div>
           ) : (
             <div
@@ -396,7 +396,7 @@ export function MultiExamComparativeChart({
         </div>
         <span className="text-[11px] font-mono-num" style={{ color: 'var(--text-secondary)' }}>
           {isFirstExamOnly
-            ? '1. Deneme (İlk Kayıt)'
+            ? 'Tek Sınav Değerlendirmesi'
             : `1. Sınav → ${dataset.examPoints.length}. Son Deneme`}
         </span>
       </div>

@@ -47,7 +47,7 @@ export function KarneTrendSparkline({
             {spark.points.length === 0
               ? `Deneme ${metric === 'net' ? 'Net' : 'Puan'} Gelişimi`
               : spark.points.length === 1
-                ? `İlk Deneme Kaydı (${metric === 'net' ? 'Net' : 'Puan'})`
+                ? `Güncel Sınav Özeti (${metric === 'net' ? 'Net' : 'Puan'})`
                 : `Son ${spark.points.length} Deneme ${metric === 'net' ? 'Net' : 'Puan'} Gelişimi`}
           </div>
           <div className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
@@ -56,7 +56,7 @@ export function KarneTrendSparkline({
               <>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono-num font-bold" style={{ color: strokeColor }} data-testid="karne-sparkline-delta">
-                  1. Deneme (İlk Kayıt)
+                  {spark.points[0].examName || 'Güncel Sınav'}
                 </span>
               </>
             )}

@@ -32,7 +32,7 @@ test('buildStudentGrowthChartData generates 6 checkpoints in donemlik mode and 1
   });
 
   assert.equal(termData.checkpoints.length, 1);
-  assert.equal(termData.checkpoints[0].label, '1. Deneme (İlk Kayıt)');
+  assert.equal(termData.checkpoints[0].label, '5. Sınıf Kurumsal Deneme 2');
   assert.equal(termData.isLiveData, true);
   assert.equal(termData.subjectBreakdown.length, grade5.subjects.length);
   for (const pt of termData.checkpoints) {

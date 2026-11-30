@@ -524,7 +524,7 @@ export function InstructorCoachingDashboard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-bold">
               {dataset.examLabels.length === 1
-                ? '1. Deneme (İlk Kayıt) Öğrenci & Kohort Dağılımı (D3)'
+                ? 'Güncel Deneme Öğrenci & Kohort Dağılımı (D3)'
                 : `${dataset.examLabels.length} Sınavlık Öğrenci & Performans Bandı Eğilimi (D3)`}
             </div>
             <div className="flex flex-wrap items-center gap-1">

@@ -643,65 +643,89 @@ ${textContent ? `\nBelge Metni:\n${String(textContent).slice(0, 24000)}` : ''}`,
       const prompt =
         mode === 'key'
           ? isCroppedRegion
-            ? `Bu görsel kullanıcı tarafından Manuel Optik Bölge Editörü ile özellikle kırpılmış cevap anahtarı bölgesidir (${String(regionSummary || 'özel kırpım')}).${subjectContext} Yalnızca bu kırpılmış alandaki soru numaralarını ve doğru şıklarını (${letters}) sırayla çıkar; okunamayan veya boş satır varsa "-" yaz. İlk ${expectedCount} soru için doğru şıkları döndür.${targetBookletContext} Görselde yazan ders adını (örn. Matematik, Türkçe) "detectedSubject" alanına, kitapçık türünü (A, B, C veya D) "bookletCode" alanına yaz (görünmüyorsa "${cleanTargetBooklet || ''}").`
-            : `Bu dosyadaki, ekran görüntüsündeki veya fotoğraftaki cevap anahtarını oku.${subjectContext} İlk ${expectedCount} soru için her sorunun doğru şıkkını (${letters}) sırayla çıkar (okunamayan/boş satır için "-" yaz).${targetBookletContext} Görselde belirtilen ders adını (örn. Matematik, Türkçe, Fen Bilimleri) "detectedSubject" alanına yaz; kitapçık türü (A, B, C veya D) yazıyorsa "bookletCode" alanına yaz (görünmüyorsa "${cleanTargetBooklet || ''}").`
-          : `Bu optik cevap kağıdındaki işaretlenmiş baloncukları ve üst bilgi/çift karekod alanını oku.${subjectContext} İlk ${expectedCount} soru için öğrencinin işaretlediği şıkkı (${letters}) veya boş bırakılmışsa "-" karakterini sırayla çıkar. Kağıt başlığındaki ders adını "detectedSubject" alanına, Öğrenci No (8 haneli kod) bilgisini "detectedStudentNumber" alanına, üstteki Karne QR bağlantısını "detectedQrUrl" alanına, altındaki "DAK2." ile başlayan şifreli öğretmen analiz karekodunu varsa "detectedAnalysisQr" alanına ve işaretlenen kitapçık türünü (A, B, C veya D) "bookletCode" alanına yaz.`;
+            ? `Bu görsel kullanıcı tarafından Manuel Optik Bölge Editörü ile özellikle kırpılmış cevap anahtarı bölgesidir (${String(regionSummary || 'özel kırpım')}).${subjectContext}
+Görseldeki metni birebir çözümle:
+1) "rawKeyText": Görselde gördüğün cevap anahtarını düzenli, okunaklı Türkçe metin formatında yaz (örn. ders başlığı varsa başlıkla, soru-cevapları "1-A  2-B  3-C ..." şeklinde satır satır yaz; hiçbir soru numarası atlama).
+2) "answersString": Yalnızca okunan doğru şıkları (${letters}; boş veya okunamayan soru varsa "-") kesintisiz harf dizisi olarak döndür (en fazla ${expectedCount} soru; tahmin yürütme veya görmediğin soruları uydurma).
+3) ${targetBookletContext}
+4) Görselde yazan ders adını (örn. Matematik, Türkçe) "detectedSubject" alanına, kitapçık türünü (A, B, C veya D) "bookletCode" alanına yaz (görünmüyorsa "${cleanTargetBooklet || ''}").`
+            : `Bu dosyadaki, ekran görüntüsündeki veya fotoğraftaki cevap anahtarını oku ve metne dönüştür.${subjectContext}
+1) "rawKeyText": Fotoğraftaki/belgedeki cevap anahtarını düzenli ve okunaklı metne çevir. Varsa ders başlıklarını (örn. Türkçe, Matematik, Fen Bilimleri) koruyarak her soruyu "1-A  2-B  3-C ..." biçiminde yaz. Tablo halindeyse seçilen kitapçığın numaralı cevabını metin olarak aktar.
+2) "answersString": Tespit edilen tüm doğru şıkları (${letters}; okunamayan/boş satır için "-") sırayla kesintisiz harf dizisi olarak yaz (en fazla ${expectedCount} soru; gerçekte görselde 10 veya 20 soru varsa sadece gördüğün o kadar soruyu yaz, fazladan harf uydurma).
+3) ${targetBookletContext}
+4) Görselde belirtilen ders adını "detectedSubject" alanına, kitapçık türü (A, B, C veya D) yazıyorsa "bookletCode" alanına yaz (görünmüyorsa "${cleanTargetBooklet || ''}").`
+          : `Bu optik cevap kağıdındaki işaretlenmiş baloncukları, kitapçık türünü ve üst bilgi/öğrenci numarası alanını dikkatle oku.${subjectContext}
+1) "answersString": İlk ${expectedCount} soru için öğrencinin işaretlediği şıkkı (${letters}) veya boş bırakılmışsa "-" karakterini sırayla yaz (hiç işaret yoksa "" yaz).
+2) "detectedStudentNumber": Üst bilgi kutusunda veya "ÖĞRENCİ NO" kodlama ızgarasında okunan 8 haneli öğrenci numarasını rakam olarak yaz.
+3) "bookletCode": İşaretlenen veya başlıkta yazan kitapçık türünü (A, B, C veya D) yaz.
+4) "detectedSubject": Kağıt başlığında tek ders adı yazıyorsa adını yaz.
+5) "detectedQrUrl": Üstteki karekodun yanında veya altında okunabilir bir URL metni görünüyorsa yaz; "detectedAnalysisQr": "DAK2." ile başlayan okunabilir bir şifreli metin görünüyorsa yaz.`;
 
       const callGemini = async () =>
-        ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: {
-            parts: [
-              { inlineData: { mimeType: String(fileMimeType), data: String(fileBase64) } },
-              { text: prompt },
-            ],
-          },
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                answersString: {
-                  type: Type.STRING,
-                  description: `Tam olarak harfler ve boşlar için '-' içeren kesintisiz dizi, örn: ABCDE-AB...`,
-                },
-                detectedCount: { type: Type.INTEGER },
-                bookletCode: {
-                  type: Type.STRING,
-                  description: 'Tespit edilen kitapçık türü: A, B, C, D veya boş',
-                },
-                detectedSubject: {
-                  type: Type.STRING,
-                  description: 'Optik form veya cevap anahtarındaki ders adı (örn. Matematik, Türkçe)',
-                },
-                detectedStudentNumber: {
-                  type: Type.STRING,
-                  description: 'Varsa 8 haneli öğrenci numarası',
-                },
-                detectedQrUrl: {
-                  type: Type.STRING,
-                  description: 'Varsa karne karekod (QR) bağlantısı veya parametreleri',
-                },
-                detectedAnalysisQr: {
-                  type: Type.STRING,
-                  description: 'Varsa DAK2. ile başlayan ikinci şifreli öğretmen analiz karekodu metni',
-                },
-                bookletKeys: {
-                  type: Type.OBJECT,
-                  properties: {
-                    A: { type: Type.STRING },
-                    B: { type: Type.STRING },
-                    C: { type: Type.STRING },
-                    D: { type: Type.STRING },
-                  },
-                },
-                notes: { type: Type.STRING },
-              },
-              required: ['answersString', 'detectedCount'],
+        Promise.race([
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: {
+              parts: [
+                { inlineData: { mimeType: String(fileMimeType), data: String(fileBase64) } },
+                { text: prompt },
+              ],
             },
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        });
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  rawKeyText: {
+                    type: Type.STRING,
+                    description:
+                      'Fotoğraftaki cevap anahtarının okunaklı metin dökümü (örn. 1-A 2-B 3-C veya ders başlıklı liste)',
+                  },
+                  answersString: {
+                    type: Type.STRING,
+                    description: `Tam olarak harfler ve boşlar için '-' içeren kesintisiz dizi, örn: ABCDE-AB...`,
+                  },
+                  detectedCount: { type: Type.INTEGER },
+                  bookletCode: {
+                    type: Type.STRING,
+                    description: 'Tespit edilen kitapçık türü: A, B, C, D veya boş',
+                  },
+                  detectedSubject: {
+                    type: Type.STRING,
+                    description: 'Optik form veya cevap anahtarındaki ders adı (örn. Matematik, Türkçe)',
+                  },
+                  detectedStudentNumber: {
+                    type: Type.STRING,
+                    description: 'Varsa 8 haneli öğrenci numarası',
+                  },
+                  detectedQrUrl: {
+                    type: Type.STRING,
+                    description: 'Varsa karne karekod (QR) bağlantısı veya parametreleri',
+                  },
+                  detectedAnalysisQr: {
+                    type: Type.STRING,
+                    description: 'Varsa DAK2. ile başlayan ikinci şifreli öğretmen analiz karekodu metni',
+                  },
+                  bookletKeys: {
+                    type: Type.OBJECT,
+                    properties: {
+                      A: { type: Type.STRING },
+                      B: { type: Type.STRING },
+                      C: { type: Type.STRING },
+                      D: { type: Type.STRING },
+                    },
+                  },
+                  notes: { type: Type.STRING },
+                },
+                required: ['answersString', 'detectedCount'],
+              },
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error('Optik/Anahtar analiz zaman aşımı (30 sn)')), 30000)
+          ),
+        ]);
 
       let response;
       let lastErr: unknown = null;
@@ -733,6 +757,12 @@ ${textContent ? `\nBelge Metni:\n${String(textContent).slice(0, 24000)}` : ''}`,
       res.json(parsed);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Optik okuma hatası';
+      if (message.includes('zaman aşımı')) {
+        res.status(504).json({
+          error: 'Görsel analiz süresi aşıldı (504). Lütfen görseli kırpıp veya daha net çekip tekrar deneyin.',
+        });
+        return;
+      }
       if (message.includes('503') || message.includes('UNAVAILABLE')) {
         res.status(503).json({
           error: 'Gemini optik okuma servisi yoğun talep nedeniyle geçici olarak meşgul (503). Lütfen birazdan tekrar deneyin.',

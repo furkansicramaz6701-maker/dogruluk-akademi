@@ -90,7 +90,7 @@ export function buildMultiExamComparativeDataset(params: {
     }
   } else if (rawHistory.length === 0) {
     rawHistory.push({
-      examName: '1. Deneme (İlk Kayıt)',
+      examName: analysis.examTitle || '1. Deneme',
       date: new Date().toLocaleDateString('tr-TR'),
       net: hasLiveAnalysis
         ? analysis.totalNet
@@ -175,13 +175,13 @@ export function buildMultiExamComparativeDataset(params: {
 
     const examLabel =
       last5.length === 1
-        ? '1. Deneme (İlk Kayıt)'
+        ? (hist.examName || analysis.examTitle || '1. Deneme')
         : isLast
           ? `${hist.examName} (Son)`
           : hist.examName;
     const shortLabel =
       last5.length === 1
-        ? '1. İlk Deneme'
+        ? 'Güncel Sınav'
         : isLast
           ? `${last5.length}. Son Sınav`
           : `${idx + 1}. Sınav`;

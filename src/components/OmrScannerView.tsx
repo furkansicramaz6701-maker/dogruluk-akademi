@@ -19,8 +19,11 @@ import {
   Search,
   Crop,
   ShieldCheck,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
+  ArchivedPdfArtifact,
   BookletCode,
   BookletDistributionPattern,
   CoverConfig,
@@ -35,6 +38,7 @@ import {
   OpenEndedPaperAnalysis,
   OpenEndedQuestion,
   PenaltyDivisor,
+  PersistedExamRecord,
   PrizeExamDefinition,
   StudentBookletAssignment,
   StudentRecord,
@@ -80,7 +84,9 @@ import {
   isImageUploadFile,
 } from '../utils/opticalRegionEditor';
 import {
+  formatAnswerKeyAsReadableText,
   normalizeDetectedAnswersString,
+  parseFormattedAnswerKeyText,
   prepareImageForOmrUpload,
   resolveTargetKeyBooklet,
   safeParseOmrApiResponse,
@@ -91,12 +97,23 @@ import {
   DualQrScanResult,
   extractBothQrCodesFromImageFile,
 } from '../utils/qrKeyIntegration';
+import {
+  normalizeTurkishSlug,
+  uint8ArrayToPdfBlob,
+} from '../utils/downloadHelpers';
+import {
+  generateParentInformationReportPdf,
+  generateStudentReportCardPdf,
+  triggerDownload,
+} from '../utils/pdfAndZip';
 import { ExternalPublisherHub } from './ExternalPublisherHub';
+import { MultiImageOmrBatchPanel } from './MultiImageOmrBatchPanel';
 import { OmrErrorReportModal } from './OmrErrorReportModal';
 import { OmrValidationSummaryCard } from './OmrValidationSummaryCard';
 import { OpenEndedPaperPanel } from './OpenEndedPaperPanel';
 import { OpticalFormPreview } from './OpticalFormPreview';
 import { QrKeyIntegrationPanel } from './QrKeyIntegrationPanel';
+import { SavedAnalysisArchivePanel } from './SavedAnalysisArchivePanel';
 import {
   OpticalRegionEditorModal,
   UploadedKeyImageAsset,
@@ -106,6 +123,7 @@ interface OmrScannerViewProps {
   institutionId: string;
   institutionName: string;
   activeInstitution?: Institution;
+  institutions?: Institution[];
   gradeProfile: GradeProfile;
   questions: ExamQuestion[];
   studentAnswersRaw: string;
@@ -178,10 +196,19 @@ interface OmrScannerViewProps {
   ) => Promise<void>;
   onDownloadAllOpticalPdf?: () => Promise<void>;
   onDownloadAllOpticalZip?: () => Promise<void>;
-  onDownloadRegisteredOpticalPdf?: () => Promise<void>;
+  onDownloadRegisteredOpticalPdf?: (selectedStudents?: StudentRecord[]) => Promise<void>;
   prizeExams?: PrizeExamDefinition[];
   activePrizeExamId?: string | null;
   onSelectActivePrizeExamId?: (id: string | null) => void;
+  archivedPdfs?: ArchivedPdfArtifact[];
+  examHistory?: PersistedExamRecord[];
+  hasLiveAnalysis?: boolean;
+  onDownloadArchivedPdf?: (item: ArchivedPdfArtifact) => Promise<void>;
+  onRestoreArchivedAnalysis?: (item: ArchivedPdfArtifact) => void;
+  onRestoreExamRecord?: (record: PersistedExamRecord) => void;
+  onDeleteArchivedPdf?: (id: string) => void;
+  onDeleteExamRecord?: (id: string) => void;
+  onCommitOmrBatchRecords?: (records: PersistedExamRecord[], summaryMsg?: string) => void;
 }
 
 function fileToDataUrl(file: File): Promise<string> {
@@ -197,6 +224,7 @@ export function OmrScannerView({
   institutionId,
   institutionName,
   activeInstitution,
+  institutions = [],
   gradeProfile,
   questions,
   studentAnswersRaw,
@@ -250,6 +278,15 @@ export function OmrScannerView({
   prizeExams = [],
   activePrizeExamId = null,
   onSelectActivePrizeExamId,
+  archivedPdfs = [],
+  examHistory = [],
+  hasLiveAnalysis = false,
+  onDownloadArchivedPdf,
+  onRestoreArchivedAnalysis,
+  onRestoreExamRecord,
+  onDeleteArchivedPdf,
+  onDeleteExamRecord,
+  onCommitOmrBatchRecords,
 }: OmrScannerViewProps) {
   const [scannerMode, setScannerMode] = useState<'omr' | 'open-ended'>(initialMode);
   const [loadingMode, setLoadingMode] = useState<'student' | 'key' | 'excel' | null>(null);
@@ -257,6 +294,8 @@ export function OmrScannerView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [includeAllGrades, setIncludeAllGrades] = useState<boolean>(true);
   const [studentFilterQuery, setStudentFilterQuery] = useState<string>('');
+  const [selectedOpticalClasses, setSelectedOpticalClasses] = useState<string[]>([]);
+  const [selectedOpticalStudentIds, setSelectedOpticalStudentIds] = useState<string[]>([]);
   const [showQuickAddStudent, setShowQuickAddStudent] = useState<boolean>(false);
   const [quickStuName, setQuickStuName] = useState<string>('');
   const [quickStuGradeId, setQuickStuGradeId] = useState<GradeLevelId>(gradeProfile.id);
@@ -275,7 +314,28 @@ export function OmrScannerView({
   const [lastImageQrMeta, setLastImageQrMeta] = useState<{
     detectedQrUrl?: string;
     detectedStudentNumber?: string;
+    detectedAnalysisQrSummary?: string;
+    detectedInstitutionMismatch?: boolean;
   } | null>(null);
+  const [convertedKeyText, setConvertedKeyText] = useState<string>('');
+  const [convertedKeyMeta, setConvertedKeyMeta] = useState<{
+    fileName: string;
+    bookletCode: BookletCode;
+    questionCount: number;
+    subjectName?: string;
+  } | null>(null);
+  const [copiedConvertedText, setCopiedConvertedText] = useState<boolean>(false);
+  const [autoOpenKarneOnQr, setAutoOpenKarneOnQr] = useState<boolean>(false);
+  const [instantQrBanner, setInstantQrBanner] = useState<{
+    studentName: string;
+    studentNumber: string;
+    classroom: string;
+    bookletCode: BookletCode;
+    questionCount: number;
+    hasAnswers: boolean;
+  } | null>(null);
+  const [instantQrPdfBusy, setInstantQrPdfBusy] = useState<'parent' | 'karne' | null>(null);
+  const answerKeySectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setScannerMode(initialMode);
@@ -316,17 +376,76 @@ export function OmrScannerView({
   const sameGradeStudentsCount = allInstStudents.filter(
     (s) => s.gradeId === gradeProfile.id
   ).length;
+  const scopedInstStudents = useMemo(
+    () =>
+      allInstStudents.filter((s) => includeAllGrades || s.gradeId === gradeProfile.id),
+    [allInstStudents, includeAllGrades, gradeProfile.id]
+  );
+  const availableOpticalClassrooms = useMemo(() => {
+    const counts = new Map<string, number>();
+    scopedInstStudents.forEach((s) => {
+      const cls = (s.classroom || defaultClassroomForGrade(s.gradeId)).trim();
+      counts.set(cls, (counts.get(cls) ?? 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(([classroomName, count]) => ({ classroomName, count }))
+      .sort((a, b) => a.classroomName.localeCompare(b.classroomName, 'tr-TR'));
+  }, [scopedInstStudents]);
+
   const normalizedSearch = studentFilterQuery.trim().toLocaleLowerCase('tr-TR');
-  const institutionStudents = allInstStudents.filter((s) => {
-    if (!includeAllGrades && s.gradeId !== gradeProfile.id) return false;
+  const institutionStudents = scopedInstStudents.filter((s) => {
+    const cls = (s.classroom || defaultClassroomForGrade(s.gradeId)).trim();
+    if (selectedOpticalClasses.length > 0 && !selectedOpticalClasses.includes(cls)) {
+      return false;
+    }
     if (!normalizedSearch) return true;
     return (
       s.fullName.toLocaleLowerCase('tr-TR').includes(normalizedSearch) ||
       s.studentNumber8.includes(normalizedSearch) ||
-      s.classroom.toLocaleLowerCase('tr-TR').includes(normalizedSearch)
+      cls.toLocaleLowerCase('tr-TR').includes(normalizedSearch)
     );
   });
   const allInstStudentsCount = allInstStudents.length;
+
+  const effectiveOpticalTargetStudents = useMemo(() => {
+    if (selectedOpticalStudentIds.length > 0) {
+      const idSet = new Set(selectedOpticalStudentIds);
+      return allInstStudents.filter((s) => idSet.has(s.id));
+    }
+    if (selectedOpticalClasses.length > 0) {
+      return scopedInstStudents.filter((s) =>
+        selectedOpticalClasses.includes((s.classroom || defaultClassroomForGrade(s.gradeId)).trim())
+      );
+    }
+    return institutionStudents;
+  }, [selectedOpticalStudentIds, selectedOpticalClasses, allInstStudents, scopedInstStudents, institutionStudents]);
+
+  const toggleOpticalClassroom = (clsName: string) => {
+    const isCurrentlySelected = selectedOpticalClasses.includes(clsName);
+    const nextClasses = isCurrentlySelected
+      ? selectedOpticalClasses.filter((c) => c !== clsName)
+      : [...selectedOpticalClasses, clsName];
+    setSelectedOpticalClasses(nextClasses);
+
+    const clsIds = scopedInstStudents
+      .filter((s) => (s.classroom || defaultClassroomForGrade(s.gradeId)).trim() === clsName)
+      .map((s) => s.id);
+    setSelectedOpticalStudentIds((prev) => {
+      if (isCurrentlySelected) {
+        const dropSet = new Set(clsIds);
+        return prev.filter((id) => !dropSet.has(id));
+      }
+      const nextSet = new Set(prev);
+      clsIds.forEach((id) => nextSet.add(id));
+      return Array.from(nextSet);
+    });
+  };
+
+  const toggleOpticalStudent = (studentId: string) => {
+    setSelectedOpticalStudentIds((prev) =>
+      prev.includes(studentId) ? prev.filter((id) => id !== studentId) : [...prev, studentId]
+    );
+  };
 
   const { answers: parsedStudent, preCheck: qrPreCheckResult } = useMemo(
     () =>
@@ -647,15 +766,154 @@ export function OmrScannerView({
 
       setLoadingMode(mode);
       setErrorMsg(null);
+      const candidateInstCodes = Array.from(
+        new Set([institutionCode8, ...institutions.map((i) => i.code8)].filter(Boolean))
+      );
+
       let dualQrResult: DualQrScanResult | null = null;
-      if (mode === 'student' && isImageUploadFile(file)) {
+      if (isImageUploadFile(file)) {
         try {
           dualQrResult = await extractBothQrCodesFromImageFile(file, {
             preferredInstitutionCode8: institutionCode8,
-            candidateInstCodes: [institutionCode8],
+            candidateInstCodes,
+            quickScan: mode === 'key',
           });
         } catch {
           dualQrResult = null;
+        }
+      }
+
+      // If teacher uploaded an optical sheet photo into the Answer Key slot and it carries a valid DAK2 QR,
+      // decode and convert it into readable answer key text immediately without requiring Vision OCR.
+      if (
+        mode === 'key' &&
+        dualQrResult?.decodedAnalysis?.valid &&
+        dualQrResult.decodedAnalysis.payload
+      ) {
+        const qp = dualQrResult.decodedAnalysis.payload;
+        const resolvedBooklet = resolveTargetKeyBooklet({
+          explicitBookletCode,
+          detectedBookletCode: qp.bookletCode,
+          activeBookletCode: cover.bookletCode,
+        });
+        const cleanQrKey = normalizeExternalAnswerKeyString(qp.answerKey, gradeProfile.optionCount);
+        const derivedQr = deriveBookletAnswerKeysFromBase(
+          cleanQrKey,
+          gradeProfile.optionCount,
+          baseQuestions,
+          bookletOrderSeed
+        );
+        if (resolvedBooklet !== cover.bookletCode) {
+          onUpdateCover?.({ bookletCode: resolvedBooklet });
+        }
+        onUpdateOmrState({ answerKeyRaw: cleanQrKey });
+        if (onUpdateExternalPublisher) {
+          onUpdateExternalPublisher({
+            ...(qp.questionCount > 0 ? { questionCount: qp.questionCount } : {}),
+            answerKeys: {
+              ...externalPublisherConfig.answerKeys,
+              ...(resolvedBooklet === 'A' ? derivedQr : {}),
+              [resolvedBooklet]: cleanQrKey,
+            },
+          });
+        }
+        const readableQrText = formatAnswerKeyAsReadableText(cleanQrKey, {
+          bookletCode: resolvedBooklet,
+          subjectName: qp.subjectName || selectedSubjectObj?.name,
+        });
+        setConvertedKeyText(readableQrText);
+        setConvertedKeyMeta({
+          fileName: file.name,
+          bookletCode: resolvedBooklet,
+          questionCount: cleanQrKey.length,
+          subjectName: qp.subjectName,
+        });
+        setErrorReport(null);
+        setErrorModalOpen(false);
+        setStatusMessage(
+          `Fotoğraftaki şifreli analiz karekodundan (${resolvedBooklet} kitapçığı · ${cleanQrKey.length} soru) cevap anahtarı metne çevrilip yüklendi.`
+        );
+        return;
+      }
+
+      const hasLocalQrHit = Boolean(
+        dualQrResult &&
+          (dualQrResult.karneQrUrl ||
+            (dualQrResult.decodedAnalysis?.valid && dualQrResult.decodedAnalysis.payload) ||
+            dualQrResult.allDecodedStrings.length > 0)
+      );
+
+      // Instant QR path: when student optical image carries a valid Karne/Analiz QR,
+      // decode & hydrate student identity + instant banner immediately without blocking on slow Vision OCR.
+      if (mode === 'student' && hasLocalQrHit && dualQrResult) {
+        const earlyQrPayload =
+          dualQrResult.decodedAnalysis?.valid && dualQrResult.decodedAnalysis.payload
+            ? dualQrResult.decodedAnalysis.payload
+            : undefined;
+        const earlyParsedQr = dualQrResult.karneQrUrl
+          ? parseDigitalKarneQuery(
+              dualQrResult.karneQrUrl.includes('?')
+                ? dualQrResult.karneQrUrl.slice(dualQrResult.karneQrUrl.indexOf('?'))
+                : dualQrResult.karneQrUrl
+            )
+          : null;
+        const earlyStuNo = earlyParsedQr?.studentNumber8;
+        const earlyMatchedStu = earlyStuNo
+          ? allInstStudents.find((s) => s.studentNumber8 === earlyStuNo)
+          : earlyParsedQr?.studentName
+            ? allInstStudents.find(
+                (s) =>
+                  s.fullName.toLocaleLowerCase('tr-TR') ===
+                  earlyParsedQr.studentName!.toLocaleLowerCase('tr-TR')
+              )
+            : undefined;
+        const earlyStuName = earlyMatchedStu?.fullName || earlyParsedQr?.studentName;
+        const earlyClassroom = earlyMatchedStu?.classroom || earlyParsedQr?.classroom;
+        const earlyBooklet = earlyQrPayload?.bookletCode ?? cover.bookletCode;
+        if (earlyBooklet !== cover.bookletCode) {
+          onUpdateCover?.({ bookletCode: earlyBooklet });
+        }
+        const earlyKey =
+          earlyQrPayload?.answerKey ||
+          (earlyBooklet && externalPublisherConfig.answerKeys[earlyBooklet]) ||
+          answerKeyRaw;
+
+        if (earlyQrPayload || earlyStuNo || earlyStuName) {
+          setLastImageQrMeta({
+            detectedQrUrl: dualQrResult.karneQrUrl,
+            detectedStudentNumber: earlyStuNo,
+            detectedAnalysisQrSummary: earlyQrPayload
+              ? `${earlyQrPayload.bookletCode} Kitapçığı · ${earlyQrPayload.answerKey.length} Soru`
+              : undefined,
+            detectedInstitutionMismatch: dualQrResult.decodedAnalysis?.institutionMismatch,
+          });
+          onUpdateOmrState({
+            ...(earlyStuName ? { studentName: earlyStuName } : {}),
+            ...(earlyStuNo ? { studentNumber: earlyStuNo } : {}),
+            ...(earlyClassroom ? { classroom: earlyClassroom } : {}),
+            ...(earlyKey ? { answerKeyRaw: earlyKey } : {}),
+          });
+          setInstantQrBanner({
+            studentName: earlyStuName || studentName || 'Öğrenci',
+            studentNumber: earlyStuNo || studentNumber || '—',
+            classroom: earlyClassroom || classroom,
+            bookletCode: earlyBooklet,
+            questionCount: earlyQrPayload?.answerKey.length || expectedCount,
+            hasAnswers: Boolean(studentAnswersRaw.trim()),
+          });
+          setStatusMessage(
+            `Karekod anında okundu (${earlyStuName || earlyStuNo || earlyBooklet}). Optik işaretler taranıyor...`
+          );
+          if (autoAnalyzeOnPhoto && studentAnswersRaw.trim() && earlyKey.trim()) {
+            onEvaluateNow({
+              studentAnswersRaw,
+              answerKeyRaw: earlyKey,
+              ...(earlyStuNo ? { studentNumber: earlyStuNo } : {}),
+            });
+            if (autoOpenKarneOnQr) {
+              onGoToReports();
+            }
+          }
         }
       }
 
@@ -664,41 +922,75 @@ export function OmrScannerView({
         mode === 'key' ? explicitBookletCode ?? cover.bookletCode : undefined;
 
       const sendOmrParseRequest = async (imgPrepared: { base64: string; mimeType: string }) => {
-        const resp = await fetch('/api/omr/parse-file', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileBase64: imgPrepared.base64,
-            fileMimeType: imgPrepared.mimeType,
-            mode,
-            expectedCount,
-            optionCount: gradeProfile.optionCount,
-            targetBooklet: intendedTargetBooklet,
-            subjectName: selectedSubjectObj?.name || '',
-          }),
-        });
-        const rawText = await resp.text();
-        return safeParseOmrApiResponse(resp.status, rawText);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 9000);
+        try {
+          const resp = await fetch('/api/omr/parse-file', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              fileBase64: imgPrepared.base64,
+              fileMimeType: imgPrepared.mimeType,
+              mode,
+              expectedCount,
+              optionCount: gradeProfile.optionCount,
+              targetBooklet: intendedTargetBooklet,
+              subjectName: selectedSubjectObj?.name || '',
+            }),
+          });
+          const rawText = await resp.text();
+          return safeParseOmrApiResponse(resp.status, rawText);
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
       };
 
-      let parsedApi = await sendOmrParseRequest(prepared);
-      if (!parsedApi.ok && isImageUploadFile(file)) {
-        const lighter = await prepareImageForOmrUpload(file, 1080, 0.72);
-        parsedApi = await sendOmrParseRequest(lighter);
+      let parsedApi: ReturnType<typeof safeParseOmrApiResponse>;
+      try {
+        parsedApi = await sendOmrParseRequest(prepared);
+        const shouldRetryLighter =
+          !parsedApi.ok &&
+          isImageUploadFile(file) &&
+          !(mode === 'student' && hasLocalQrHit) &&
+          parsedApi.status !== 503 &&
+          parsedApi.status !== 400 &&
+          parsedApi.status !== 0;
+        if (shouldRetryLighter) {
+          const lighter = await prepareImageForOmrUpload(file, 1080, 0.72);
+          parsedApi = await sendOmrParseRequest(lighter);
+        }
+      } catch (networkErr) {
+        parsedApi = {
+          ok: false,
+          status: 0,
+          answersString: '',
+          detectedCount: 0,
+          bookletKeys: {},
+          error:
+            networkErr instanceof Error && networkErr.name === 'AbortError'
+              ? 'Optik analiz servisi zaman aşımına uğradı.'
+              : networkErr instanceof Error
+                ? networkErr.message
+                : 'Sunucuya bağlanılamadı.',
+        };
       }
-      if (!parsedApi.ok) {
+
+      if (!parsedApi.ok && !(mode === 'student' && hasLocalQrHit)) {
         throw new Error(parsedApi.error || 'Optik dosya okunamadı.');
       }
 
       const decodedAnalysisQr =
         (dualQrResult?.decodedAnalysis?.valid ? dualQrResult.decodedAnalysis : undefined) ??
         (parsedApi.detectedAnalysisQr
-          ? decodeTeacherAnalysisQrToken(parsedApi.detectedAnalysisQr, institutionCode8, [
+          ? decodeTeacherAnalysisQrToken(
+              parsedApi.detectedAnalysisQr,
               institutionCode8,
-            ])
+              candidateInstCodes
+            )
           : undefined);
       const qrPayload =
-        decodedAnalysisQr && decodedAnalysisQr.valid && decodedAnalysisQr.payload && !decodedAnalysisQr.institutionMismatch
+        decodedAnalysisQr && decodedAnalysisQr.valid && decodedAnalysisQr.payload
           ? decodedAnalysisQr.payload
           : undefined;
 
@@ -747,9 +1039,13 @@ export function OmrScannerView({
         setLastImageQrMeta({
           detectedQrUrl: effectiveQrUrl,
           detectedStudentNumber: parsedQr?.studentNumber8 || parsedApi.detectedStudentNumber,
+          detectedAnalysisQrSummary: qrPayload
+            ? `${qrPayload.bookletCode} Kitapçığı · ${qrPayload.answerKey.length} Soru`
+            : undefined,
+          detectedInstitutionMismatch: decodedAnalysisQr?.institutionMismatch,
         });
         const effectiveSubject = matchedSubjectFromImage ?? selectedSubjectObj;
-        const rawAnswersCandidate = parsedApi.answersString;
+        const rawAnswersCandidate = parsedApi.answersString || '';
         const parsedTokensForCount = parseAnswerString(
           rawAnswersCandidate,
           Math.max(expectedCount, rawAnswersCandidate.length),
@@ -804,7 +1100,7 @@ export function OmrScannerView({
         const issue = nextAns.trim()
           ? inspectAnswerStringReadability(nextAns, gradeProfile.optionCount)
           : null;
-        if (detectedLen === 0 || !nextAns.trim() || !hasAnyMarkedBubble) {
+        if ((detectedLen === 0 || !nextAns.trim() || !hasAnyMarkedBubble) && !qrPayload && !qrStudentNo) {
           scanErrors.push({
             id: `photo-stu-empty`,
             rowNumber: 1,
@@ -815,9 +1111,9 @@ export function OmrScannerView({
             category: 'unreadable-answers',
             categoryLabel: OMR_ERROR_CATEGORY_LABELS['unreadable-answers'],
             reason:
-              'Fotoğraftan geçerli bir optik cevap işareti okunamadı. Kağıdın aydınlatmasını ve netliğini kontrol edip tekrar deneyin.',
+              'Fotoğraftan geçerli bir optik cevap işareti veya karekod okunamadı. Kağıdın aydınlatmasını ve netliğini kontrol edip tekrar deneyin.',
           });
-        } else if (issue) {
+        } else if (issue && !qrPayload) {
           scanErrors.push({
             id: `photo-stu-issue`,
             rowNumber: 1,
@@ -839,6 +1135,21 @@ export function OmrScannerView({
         const resolvedStuNo = matchedStudentFromImage?.studentNumber8 || qrStudentNo;
         const resolvedClassroom = matchedStudentFromImage?.classroom || parsedQr?.classroom;
 
+        if (qrPayload?.answerKey) {
+          setConvertedKeyText(
+            formatAnswerKeyAsReadableText(qrPayload.answerKey, {
+              bookletCode: targetBooklet,
+              subjectName: qrPayload.subjectName || effectiveSubject?.name,
+            })
+          );
+          setConvertedKeyMeta({
+            fileName: `${file.name} (Analiz QR)`,
+            bookletCode: targetBooklet,
+            questionCount: qrPayload.answerKey.length,
+            subjectName: qrPayload.subjectName,
+          });
+        }
+
         onUpdateOmrState({
           ...(nextAns.trim() ? { studentAnswersRaw: nextAns } : {}),
           ...(resolvedStuName ? { studentName: resolvedStuName } : {}),
@@ -849,11 +1160,15 @@ export function OmrScannerView({
 
         const qrNoteParts: string[] = [];
         if (resolvedStuNo) qrNoteParts.push(`Karne QR/Öğrenci No (${resolvedStuNo})`);
-        if (qrPayload) qrNoteParts.push(`Şifreli Analiz QR çözüldü (${targetBooklet})`);
+        if (qrPayload) {
+          qrNoteParts.push(
+            `Şifreli Analiz QR çözüldü (${targetBooklet} · ${qrPayload.answerKey.length} soru)`
+          );
+        }
         const qrNote = qrNoteParts.length > 0 ? ` · ${qrNoteParts.join(' + ')}` : '';
         const subjNote = effectiveSubject ? ` · Ders: ${effectiveSubject.name}` : '';
 
-        if (!hasAnyMarkedBubble && !resolvedStuNo) {
+        if (!hasAnyMarkedBubble && !resolvedStuNo && !qrPayload) {
           setErrorReport({
             sourceName: file.name,
             scannedAt: new Date().toLocaleTimeString('tr-TR', {
@@ -878,24 +1193,50 @@ export function OmrScannerView({
                     second: '2-digit',
                   }),
                   totalRowsChecked: 1,
-                  validRowsCount: hasAnyMarkedBubble ? 1 : 0,
+                  validRowsCount: hasAnyMarkedBubble || hasLocalQrHit ? 1 : 0,
                   errors: scanErrors,
                 }
               : null
           );
           setErrorModalOpen(false);
-          if (autoAnalyzeOnPhoto && hasAnyMarkedBubble && effectiveKey.trim()) {
+          const effectiveStudentAnswersForQr = hasAnyMarkedBubble ? nextAns : studentAnswersRaw;
+          const evaluatedNowWithQr =
+            autoAnalyzeOnPhoto &&
+            Boolean(effectiveStudentAnswersForQr.trim()) &&
+            Boolean(effectiveKey.trim()) &&
+            (hasAnyMarkedBubble || Boolean(qrPayload));
+
+          if (qrPayload || resolvedStuNo) {
+            setInstantQrBanner({
+              studentName: resolvedStuName || studentName || 'Öğrenci',
+              studentNumber: resolvedStuNo || studentNumber || '—',
+              classroom: resolvedClassroom || classroom,
+              bookletCode: targetBooklet,
+              questionCount: qrPayload?.answerKey.length || effectiveExpectedCount,
+              hasAnswers: Boolean(effectiveStudentAnswersForQr.trim()),
+            });
+          } else {
+            setInstantQrBanner(null);
+          }
+
+          if (evaluatedNowWithQr) {
             onEvaluateNow({
-              studentAnswersRaw: nextAns,
+              studentAnswersRaw: effectiveStudentAnswersForQr,
               answerKeyRaw: effectiveKey,
               ...(resolvedStuNo ? { studentNumber: resolvedStuNo } : {}),
             });
             setStatusMessage(
-              `${file.name} görselinden ${detectedLen} soru (${targetBooklet} kitapçığı${subjNote}${qrNote}) okundu ve otomatik analiz edilip karneler güncellendi.`
+              `${file.name} görselinden ${
+                hasAnyMarkedBubble ? `${detectedLen} soru` : 'karekod'
+              } (${targetBooklet} kitapçığı${subjNote}${qrNote}) okundu ve anlık analiz edilip karneler güncellendi.`
             );
-          } else if (!hasAnyMarkedBubble && resolvedStuNo) {
+            if (autoOpenKarneOnQr && (qrPayload || resolvedStuNo)) {
+              onGoToReports();
+            }
+          } else if (!hasAnyMarkedBubble && (resolvedStuNo || qrPayload)) {
+            const warningNote = !parsedApi.ok && parsedApi.error ? ` (Not: ${parsedApi.error})` : '';
             setStatusMessage(
-              `Karekod / öğrenci bilgisi (${resolvedStuNo}${subjNote}) eşleşti ancak işaretli şık görülmedi. Cevapları 1. alandan tamamlayıp analiz edebilirsiniz.`
+              `Karekod başarıyla okundu (${qrNoteParts.join(' + ')}${subjNote}). Cevaplar hazır olduğunda Karneyi ve A4 PDF’leri tek tıkla açabilirsiniz.${warningNote}`
             );
           } else if (!effectiveKey.trim()) {
             setStatusMessage(
@@ -908,12 +1249,42 @@ export function OmrScannerView({
           }
         }
       } else {
-        const nextKey = normalizeDetectedAnswersString(
-          parsedApi.answersString,
+        // MODE === 'key': Cevap Anahtarı Fotoğraftan Metne Çevirme + Senkronizasyon
+        const rawTextFallbackSource = parsedApi.answersString || parsedApi.rawKeyText || '';
+        let nextKey = normalizeDetectedAnswersString(
+          rawTextFallbackSource,
           expectedCount,
           gradeProfile.optionCount
         );
+        if (!nextKey && parsedApi.rawKeyText) {
+          nextKey = parseFormattedAnswerKeyText(
+            parsedApi.rawKeyText,
+            expectedCount,
+            gradeProfile.optionCount
+          );
+        }
+
         const detectedLen = nextKey.length;
+        const normalizedKey = normalizeExternalAnswerKeyString(nextKey, gradeProfile.optionCount);
+
+        const readableOutputText =
+          parsedApi.rawKeyText ||
+          parsedApi.formattedKeyText ||
+          formatAnswerKeyAsReadableText(normalizedKey || nextKey, {
+            bookletCode: targetBooklet,
+            subjectName: matchedSubjectFromImage?.name || parsedApi.detectedSubject || selectedSubjectObj?.name,
+          });
+
+        if (readableOutputText) {
+          setConvertedKeyText(readableOutputText);
+          setConvertedKeyMeta({
+            fileName: file.name,
+            bookletCode: targetBooklet,
+            questionCount: detectedLen,
+            subjectName: matchedSubjectFromImage?.name || parsedApi.detectedSubject,
+          });
+        }
+
         const scanErrors: OmrScanErrorItem[] = [];
         const issue = nextKey.trim()
           ? inspectAnswerStringReadability(nextKey, gradeProfile.optionCount)
@@ -923,13 +1294,13 @@ export function OmrScannerView({
             id: `photo-key-empty`,
             rowNumber: 1,
             sheetName: 'Cevap Anahtarı Fotoğrafı',
-            rawExcerpt: nextKey.trim() || '(Anahtar algılanamadı)',
+            rawExcerpt: parsedApi.rawKeyText?.slice(0, 64) || '(Anahtar algılanamadı)',
             category: 'unreadable-answers',
             categoryLabel: OMR_ERROR_CATEGORY_LABELS['unreadable-answers'],
             reason:
               'Cevap anahtarı görselinden okunabilir şık dizisi algılanamadı. İsterseniz "Bölge Editöründe Kırp" ile yalnızca cevap sütununu seçebilirsiniz.',
           });
-        } else if (issue) {
+        } else if (issue && !/[A-E]/i.test(normalizedKey)) {
           scanErrors.push({
             id: `photo-key-issue`,
             rowNumber: 1,
@@ -941,7 +1312,6 @@ export function OmrScannerView({
           });
         }
 
-        const normalizedKey = normalizeExternalAnswerKeyString(nextKey, gradeProfile.optionCount);
         const derived = deriveBookletAnswerKeysFromBase(
           normalizedKey,
           gradeProfile.optionCount,
@@ -995,13 +1365,13 @@ export function OmrScannerView({
           if (autoAnalyzeOnPhoto && studentAnswersRaw.trim() && normalizedKey.trim()) {
             onEvaluateNow({ studentAnswersRaw, answerKeyRaw: normalizedKey });
             setStatusMessage(
-              `Cevap anahtarı okundu (${detectedLen} soru → ${targetBooklet} sütununa yüklendi) ve öğrenci optiğiyle otomatik analiz edildi.`
+              `Cevap anahtarı fotoğraftan metne çevrildi (${detectedLen} soru → ${targetBooklet} sütununa yüklendi) ve öğrenci optiğiyle otomatik analiz edildi.`
             );
           } else {
             setStatusMessage(
-              `Cevap anahtarı okundu (${detectedLen} soru → ${targetBooklet} kitapçığı sütununa yüklendi${
+              `Cevap anahtarı fotoğraftan metne çevrildi (${detectedLen} soru → ${targetBooklet} kitapçığı sütununa yüklendi${
                 targetBooklet === 'A' ? ' + B-C-D otomatik türetildi' : ''
-              }). Şimdi öğrenci cevap kağıdı fotoğrafını yükleyebilirsiniz.`
+              }). Aşağıdaki metin kutusundan inceleyip düzenleyebilirsiniz.`
             );
           }
         }
@@ -1054,11 +1424,18 @@ export function OmrScannerView({
         throw new Error(parsedApi.error || 'Kırpılan alan okunamadı.');
       }
 
-      const nextKey = normalizeDetectedAnswersString(
-        parsedApi.answersString,
+      let nextKey = normalizeDetectedAnswersString(
+        parsedApi.answersString || parsedApi.rawKeyText || '',
         expectedCount,
         gradeProfile.optionCount
       );
+      if (!nextKey && parsedApi.rawKeyText) {
+        nextKey = parseFormattedAnswerKeyText(
+          parsedApi.rawKeyText,
+          expectedCount,
+          gradeProfile.optionCount
+        );
+      }
       if (nextKey.length === 0 || !nextKey.trim()) {
         setRegionEditorError(
           'Seçili bölgede okunabilir cevap anahtarı şıkları bulunamadı. Lütfen kırpım kutusunu yalnızca şıkların üzerine gelecek şekilde daraltıp tekrar deneyin.'
@@ -1072,6 +1449,23 @@ export function OmrScannerView({
       }
 
       const normalizedKey = normalizeExternalAnswerKeyString(nextKey, gradeProfile.optionCount);
+      const readableOutputText =
+        parsedApi.rawKeyText ||
+        parsedApi.formattedKeyText ||
+        formatAnswerKeyAsReadableText(normalizedKey || nextKey, {
+          bookletCode: targetBooklet,
+          subjectName: parsedApi.detectedSubject || selectedSubjectObj?.name,
+        });
+      if (readableOutputText) {
+        setConvertedKeyText(readableOutputText);
+        setConvertedKeyMeta({
+          fileName: `${params.fileName} (Kırpılmış Alan)`,
+          bookletCode: targetBooklet,
+          questionCount: nextKey.length,
+          subjectName: parsedApi.detectedSubject,
+        });
+      }
+
       const derived = deriveBookletAnswerKeysFromBase(
         normalizedKey,
         gradeProfile.optionCount,
@@ -1097,11 +1491,11 @@ export function OmrScannerView({
       if (autoAnalyzeOnPhoto && studentAnswersRaw.trim() && normalizedKey.trim()) {
         onEvaluateNow({ studentAnswersRaw, answerKeyRaw: normalizedKey });
         setStatusMessage(
-          `Manuel bölgeden (${params.regionSummary}) ${nextKey.length} soruluk ${targetBooklet} kitapçığı anahtarı okundu ve öğrenci optiğiyle otomatik analiz edildi.`
+          `Manuel bölgeden (${params.regionSummary}) ${nextKey.length} soruluk ${targetBooklet} kitapçığı anahtarı metne çevrildi ve öğrenci optiğiyle otomatik analiz edildi.`
         );
       } else {
         setStatusMessage(
-          `Manuel bölgeden ${nextKey.length} soruluk ${targetBooklet} kitapçığı cevap anahtarı çıkarıldı${
+          `Manuel bölgeden ${nextKey.length} soruluk ${targetBooklet} kitapçığı cevap anahtarı metne çevrilip çıkarıldı${
             targetBooklet === 'A' ? ' (B-C-D otomatik türetildi)' : ''
           }.`
         );
@@ -1783,7 +2177,7 @@ export function OmrScannerView({
                     <button
                       type="button"
                       disabled={exportBusy}
-                      onClick={onDownloadRegisteredOpticalPdf}
+                      onClick={() => void onDownloadRegisteredOpticalPdf()}
                       data-testid="omr-download-registered-batch-pdf-btn"
                       className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
                     >
@@ -1835,6 +2229,94 @@ export function OmrScannerView({
                     >
                       Sadece {gradeProfile.shortLabel} ({sameGradeStudentsCount})
                     </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Çoklu Sınıf & Öğrenci Seçimi -> Otomatik Kişiye Özel Optik Kağıdı Çıkarma */}
+              {allInstStudentsCount > 0 && (
+                <div
+                  data-testid="omr-optical-class-multiselect"
+                  className="surface-card rounded-lg p-3 border space-y-2.5"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-extrabold">
+                        Çoklu Sınıf &amp; İsim Seçimi — Otomatik Optik Kağıdı Çıkarma
+                      </div>
+                      <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                        Birden fazla sınıf veya tek tek öğrenci adı işaretleyip seçilenlere özel A-B-C-D optik kağıtlarını tek PDF olarak çıkarın.
+                      </p>
+                    </div>
+                    {onDownloadRegisteredOpticalPdf && (
+                      <button
+                        type="button"
+                        disabled={exportBusy || effectiveOpticalTargetStudents.length === 0}
+                        onClick={() => void onDownloadRegisteredOpticalPdf(effectiveOpticalTargetStudents)}
+                        data-testid="omr-generate-selected-optical-pdf-btn"
+                        className="btn-3d px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      >
+                        <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          Seçili Sınıf &amp; İsimlere Optik Çıkar ({effectiveOpticalTargetStudents.length} Sayfa)
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {availableOpticalClassrooms.map(({ classroomName, count }) => {
+                      const activeCls = selectedOpticalClasses.includes(classroomName);
+                      return (
+                        <button
+                          key={classroomName}
+                          type="button"
+                          aria-pressed={activeCls}
+                          data-testid={`omr-optical-class-chip-${classroomName}`}
+                          onClick={() => toggleOpticalClassroom(classroomName)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            activeCls
+                              ? 'bg-blue-600 text-white border-blue-600'
+                              : 'surface-alt'
+                          }`}
+                          style={
+                            !activeCls ? { borderColor: 'var(--border-subtle)' } : undefined
+                          }
+                        >
+                          {classroomName} ({count})
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      data-testid="omr-optical-select-all-btn"
+                      onClick={() => {
+                        setSelectedOpticalClasses(
+                          availableOpticalClassrooms.map((c) => c.classroomName)
+                        );
+                        setSelectedOpticalStudentIds(scopedInstStudents.map((s) => s.id));
+                      }}
+                      className="btn-3d-secondary px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                    >
+                      Tümünü Seç ({scopedInstStudents.length})
+                    </button>
+
+                    {(selectedOpticalClasses.length > 0 || selectedOpticalStudentIds.length > 0) && (
+                      <button
+                        type="button"
+                        data-testid="omr-optical-clear-selection-btn"
+                        onClick={() => {
+                          setSelectedOpticalClasses([]);
+                          setSelectedOpticalStudentIds([]);
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer text-rose-600 dark:text-rose-400"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        Seçimi Temizle ({selectedOpticalStudentIds.length})
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1964,19 +2446,31 @@ export function OmrScannerView({
                     );
                     const stuGradeLabel = getGradeProfile(stu.gradeId).shortLabel;
                     const isSelected = studentNumber === stu.studentNumber8;
+                    const isCheckedForOptical = selectedOpticalStudentIds.includes(stu.id);
                     return (
                       <div
                         key={stu.id}
                         data-testid={`omr-registered-student-card-${idx}`}
                         className={`surface-card rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border ${
-                          isSelected ? 'ring-2' : ''
+                          isSelected || isCheckedForOptical ? 'ring-2' : ''
                         }`}
                         style={{
-                          borderColor: isSelected ? pal.primaryColor : 'var(--border-subtle)',
+                          borderColor:
+                            isSelected || isCheckedForOptical
+                              ? pal.primaryColor
+                              : 'var(--border-subtle)',
                         }}
                       >
                         <div className="min-w-0 space-y-1">
                           <div className="flex items-start gap-2">
+                            <input
+                              type="checkbox"
+                              checked={isCheckedForOptical}
+                              onChange={() => toggleOpticalStudent(stu.id)}
+                              aria-label={`${stu.fullName} optik kağıdı için seç`}
+                              data-testid={`omr-student-optical-checkbox-${idx}`}
+                              className="w-4 h-4 mt-0.5 rounded accent-blue-600 shrink-0 cursor-pointer"
+                            />
                             <span
                               className="px-1.5 py-0.5 rounded text-[10px] font-display font-extrabold text-white shrink-0 mt-0.5"
                               style={{ backgroundColor: pal.primaryColor }}
@@ -2258,17 +2752,29 @@ export function OmrScannerView({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
-                <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
-                  <input
-                    type="checkbox"
-                    data-testid="omr-auto-analyze-toggle"
-                    checked={autoAnalyzeOnPhoto}
-                    onChange={(e) => setAutoAnalyzeOnPhoto(e.target.checked)}
-                    className="rounded accent-blue-600"
-                  />
-                  <span>Fotoğraf veya Excel yüklendiğinde otomatik analiz et ve karneleri güncelle</span>
-                </label>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex flex-wrap items-center gap-4">
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="omr-auto-analyze-toggle"
+                      checked={autoAnalyzeOnPhoto}
+                      onChange={(e) => setAutoAnalyzeOnPhoto(e.target.checked)}
+                      className="rounded accent-blue-600"
+                    />
+                    <span>Fotoğraf veya Excel yüklendiğinde otomatik analiz et ve karneleri güncelle</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="omr-auto-open-karne-on-qr-toggle"
+                      checked={autoOpenKarneOnQr}
+                      onChange={(e) => setAutoOpenKarneOnQr(e.target.checked)}
+                      className="rounded accent-emerald-600"
+                    />
+                    <span>Karekod okununca Karneye otomatik geç</span>
+                  </label>
+                </div>
                 {lastExcelSummary && (
                   <span className="font-semibold" style={{ color: '#059669' }} data-testid="omr-excel-summary">
                     {lastExcelSummary}
@@ -2419,10 +2925,40 @@ export function OmrScannerView({
                   <span>Algılanan İşaret: {parsedStudent.filter(Boolean).length}</span>
                   <span>Boş: {parsedStudent.filter((x) => x === null).length}</span>
                 </div>
+
+                {lastImageQrMeta &&
+                  (lastImageQrMeta.detectedStudentNumber ||
+                    lastImageQrMeta.detectedAnalysisQrSummary ||
+                    lastImageQrMeta.detectedQrUrl) && (
+                  <div
+                    data-testid="omr-student-qr-detected-box"
+                    className="surface-card rounded-lg px-3 py-2 text-[11px] border border-emerald-500/40 space-y-0.5"
+                  >
+                    <div className="font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Çift Karekod Algılama Başarılı</span>
+                    </div>
+                    {lastImageQrMeta.detectedStudentNumber && (
+                      <div className="font-mono-num" style={{ color: 'var(--text-secondary)' }}>
+                        Karne QR / Öğrenci No: <strong style={{ color: 'var(--text-primary)' }}>{lastImageQrMeta.detectedStudentNumber}</strong>
+                      </div>
+                    )}
+                    {!lastImageQrMeta.detectedStudentNumber && lastImageQrMeta.detectedQrUrl && (
+                      <div className="font-mono-num truncate" style={{ color: 'var(--text-secondary)' }}>
+                        Karne QR: <strong style={{ color: 'var(--text-primary)' }}>{lastImageQrMeta.detectedQrUrl}</strong>
+                      </div>
+                    )}
+                    {lastImageQrMeta.detectedAnalysisQrSummary && (
+                      <div className="font-mono-num" style={{ color: 'var(--text-secondary)' }}>
+                        Analiz QR (DAK2): <strong style={{ color: 'var(--text-primary)' }}>{lastImageQrMeta.detectedAnalysisQrSummary}</strong>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Answer Key Input */}
-              <div className="surface-alt rounded-xl p-4 space-y-3">
+              <div ref={answerKeySectionRef} className="surface-alt rounded-xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <FileKey2 className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} aria-hidden="true" />
@@ -2452,7 +2988,7 @@ export function OmrScannerView({
                       {loadingMode === 'key' ? (
                         <>
                           <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                          <span>Anahtar Okunuyor...</span>
+                          <span>Anahtar Metne Çevriliyor...</span>
                         </>
                       ) : (
                         <span>Dosya Seç (Görsel/PDF/Excel/CSV)</span>
@@ -2476,6 +3012,130 @@ export function OmrScannerView({
                     </button>
                   </div>
                 </div>
+
+                {/* Fotoğraftan Metne Çevrilen Cevap Anahtarı Paneli */}
+                {(convertedKeyText || answerKeyRaw.trim().length > 0) && (
+                  <div
+                    data-testid="omr-key-photo-to-text-panel"
+                    className="surface-card rounded-lg p-3 border space-y-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[11px] font-extrabold flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5" style={{ color: 'var(--accent-primary)' }} aria-hidden="true" />
+                        <span>
+                          Fotoğraftan Metne Çevrilen Cevap Anahtarı
+                          {convertedKeyMeta
+                            ? ` (${convertedKeyMeta.bookletCode} · ${convertedKeyMeta.questionCount} Soru${
+                                convertedKeyMeta.subjectName ? ` · ${convertedKeyMeta.subjectName}` : ''
+                              })`
+                            : ''}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="omr-key-generate-text-from-raw-btn"
+                          onClick={() => {
+                            const sourceClean = normalizeExternalAnswerKeyString(
+                              answerKeyRaw,
+                              gradeProfile.optionCount
+                            );
+                            if (!sourceClean) return;
+                            setConvertedKeyText(
+                              formatAnswerKeyAsReadableText(sourceClean, {
+                                bookletCode: cover.bookletCode,
+                                subjectName: selectedSubjectObj?.name,
+                              })
+                            );
+                          }}
+                          className="btn-3d-secondary px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer"
+                        >
+                          Numaralı Metne Çevir
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="omr-key-copy-ocr-text-btn"
+                          onClick={async () => {
+                            const txt =
+                              convertedKeyText ||
+                              formatAnswerKeyAsReadableText(answerKeyRaw, {
+                                bookletCode: cover.bookletCode,
+                                subjectName: selectedSubjectObj?.name,
+                              });
+                            if (!txt) return;
+                            try {
+                              await navigator.clipboard.writeText(txt);
+                              setCopiedConvertedText(true);
+                              setTimeout(() => setCopiedConvertedText(false), 1800);
+                            } catch {
+                              setErrorMsg('Metin panoya kopyalanamadı; kutudan seçip kopyalayabilirsiniz.');
+                            }
+                          }}
+                          className="btn-3d-secondary px-2 py-1 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          {copiedConvertedText ? (
+                            <Check className="w-3 h-3 text-emerald-600" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>{copiedConvertedText ? 'Kopyalandı' : 'Metni Kopyala'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="omr-key-apply-ocr-text-btn"
+                          onClick={() => {
+                            const parsedBack = parseFormattedAnswerKeyText(
+                              convertedKeyText,
+                              expectedCount,
+                              gradeProfile.optionCount
+                            );
+                            const clean = normalizeExternalAnswerKeyString(
+                              parsedBack,
+                              gradeProfile.optionCount
+                            );
+                            if (!clean) {
+                              setErrorMsg('Çevrilen metin içinde geçerli şık (A-E) bulunamadı.');
+                              return;
+                            }
+                            onUpdateOmrState({ answerKeyRaw: clean });
+                            if (onUpdateExternalPublisher) {
+                              const derived = deriveBookletAnswerKeysFromBase(
+                                clean,
+                                gradeProfile.optionCount,
+                                baseQuestions,
+                                bookletOrderSeed
+                              );
+                              onUpdateExternalPublisher({
+                                answerKeys: {
+                                  ...externalPublisherConfig.answerKeys,
+                                  ...(cover.bookletCode === 'A' ? derived : {}),
+                                  [cover.bookletCode]: clean,
+                                },
+                              });
+                            }
+                            setErrorMsg(null);
+                            setStatusMessage(
+                              `Metin kutusundaki ${clean.length} soru ${cover.bookletCode} kitapçığı cevap anahtarına aktarıldı.`
+                            );
+                          }}
+                          className="btn-3d px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer"
+                        >
+                          Metni Anahtara Aktar
+                        </button>
+                      </div>
+                    </div>
+                    <textarea
+                      rows={3}
+                      data-testid="omr-key-ocr-text-output"
+                      value={convertedKeyText}
+                      onChange={(e) => setConvertedKeyText(e.target.value)}
+                      placeholder="Fotoğraf veya görsel yüklendiğinde cevap anahtarı burada '1-A 2-B 3-C...' metnine dönüştürülür..."
+                      className="w-full rounded-lg p-2.5 text-xs font-mono-num surface-alt border focus:outline-2"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+                  </div>
+                )}
 
                 <label className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
                   <span>
@@ -2629,7 +3289,111 @@ export function OmrScannerView({
                 </button>
               </div>
             </div>
+            {instantQrBanner && (
+              <div
+                data-testid="omr-qr-instant-card"
+                className="mt-4 surface-alt rounded-xl p-4 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="space-y-0.5">
+                  <div className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      Anlık Karekod Analizi Hazır — {instantQrBanner.studentName} ({instantQrBanner.classroom} · {instantQrBanner.bookletCode} Kitapçığı · {instantQrBanner.questionCount} Soru)
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono-num" style={{ color: 'var(--text-secondary)' }}>
+                    Kurum Sırası: <strong>{analysis.academyRank}. / {analysis.academySize}</strong> · Sınıf Sırası: <strong>{analysis.classRank}. / {analysis.classSize}</strong> · Net: <strong>{analysis.totalNet.toFixed(2)}</strong> · Puan: <strong>{analysis.estimatedScore.toFixed(1)}</strong>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-testid="omr-qr-instant-open-karne-btn"
+                    onClick={onGoToReports}
+                    className="btn-3d px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Karneyi Aç</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="omr-qr-instant-parent-pdf-btn"
+                    disabled={instantQrPdfBusy !== null}
+                    onClick={async () => {
+                      setInstantQrPdfBusy('parent');
+                      try {
+                        const { bytes, report } = await generateParentInformationReportPdf({
+                          analysis,
+                          cover: { ...cover, isSampleDemo: false },
+                          gradeProfile,
+                          hasLiveAnalysis: true,
+                          institutionName,
+                          institutionCode8,
+                        });
+                        triggerDownload(uint8ArrayToPdfBlob(bytes), report.safeFilename);
+                      } finally {
+                        setInstantQrPdfBusy(null);
+                      }
+                    }}
+                    className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Veli A4 PDF İndir</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="omr-qr-instant-karne-pdf-btn"
+                    disabled={instantQrPdfBusy !== null}
+                    onClick={async () => {
+                      setInstantQrPdfBusy('karne');
+                      try {
+                        const bytes = await generateStudentReportCardPdf(
+                          analysis,
+                          { ...cover, isSampleDemo: false },
+                          gradeProfile
+                        );
+                        const slug = normalizeTurkishSlug(analysis.studentName || 'ogrenci');
+                        triggerDownload(
+                          uint8ArrayToPdfBlob(bytes),
+                          `Karne-${slug}-${analysis.studentNumber || 'rapor'}.pdf`
+                        );
+                      } finally {
+                        setInstantQrPdfBusy(null);
+                      }
+                    }}
+                    className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Profesyonel Karne PDF</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
+
+          <MultiImageOmrBatchPanel
+            institutionId={institutionId}
+            institutionName={institutionName}
+            institutionCode8={institutionCode8}
+            gradeProfile={gradeProfile}
+            questions={questions}
+            cover={cover}
+            students={allInstStudents}
+            answerKeysByBooklet={externalPublisherConfig.answerKeys}
+            fallbackAnswerKey={answerKeyRaw}
+            penaltyDivisor={penaltyDivisor}
+            publisherName={externalPublisherConfig.publisherName}
+            examTitle={cover.examTitle}
+            examDate={cover.examDate}
+            subjectScopeId={selectedSubjectId}
+            subjectScopeName={selectedSubjectObj?.name}
+            onUpdateAnswerKey={(nextKey) => onUpdateOmrState({ answerKeyRaw: nextKey })}
+            onFocusAnswerKeySection={() => {
+              answerKeySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+            onCommitBatchRecords={onCommitOmrBatchRecords}
+            onOpenStudentInKarne={onRestoreExamRecord}
+          />
 
           {/* Live Evaluation Preview & Optical Bubble Verification Grid */}
           <section className="surface-card rounded-xl p-5">
@@ -2710,8 +3474,34 @@ export function OmrScannerView({
             onDownloadOpticalPdf={(code) => onDownloadOpticalPdf(code)}
             onDownloadAllOpticalPdf={onDownloadAllOpticalPdf}
             onDownloadAllOpticalZip={onDownloadAllOpticalZip}
-            onDownloadRegisteredOpticalPdf={onDownloadRegisteredOpticalPdf}
+            onDownloadRegisteredOpticalPdf={
+              onDownloadRegisteredOpticalPdf ? () => onDownloadRegisteredOpticalPdf() : undefined
+            }
           />
+
+          {onDownloadArchivedPdf && onRestoreArchivedAnalysis && onRestoreExamRecord && onDeleteArchivedPdf && (
+            <SavedAnalysisArchivePanel
+              institutionId={institutionId}
+              institutionName={institutionName}
+              archivedPdfs={archivedPdfs}
+              examHistory={examHistory}
+              activeStudentSummary={{
+                hasLiveAnalysis,
+                studentName: analysis.studentName,
+                studentNumber: analysis.studentNumber,
+                examTitle: analysis.examTitle,
+                net: analysis.totalNet,
+                score: analysis.estimatedScore,
+              }}
+              compact
+              onDownloadArchivedPdf={onDownloadArchivedPdf}
+              onRestoreArchivedAnalysis={onRestoreArchivedAnalysis}
+              onRestoreExamRecord={onRestoreExamRecord}
+              onDeleteArchivedPdf={onDeleteArchivedPdf}
+              onDeleteExamRecord={onDeleteExamRecord}
+              onOpenActiveKarne={onGoToReports}
+            />
+          )}
 
           <OmrErrorReportModal
             open={errorModalOpen}

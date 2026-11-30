@@ -784,16 +784,23 @@ export function buildReportCardParentMessage(params: {
     params.templateMode ?? (shortMode ? 'short-sms' : 'auto');
 
   const showRankTag = analysis.academySize > 1 && analysis.academyRank <= 3;
+  const rankDetailsTag =
+    analysis.academySize > 1
+      ? ` (Kurum: ${analysis.academyRank}/${analysis.academySize}. Sıra · Sınıf: ${analysis.classRank}/${analysis.classSize}. Sıra)`
+      : ` (Kurum Sırası: ${analysis.academyRank}. · Sınıf Sırası: ${analysis.classRank}.)`;
 
   if (requestedMode === 'short-sms') {
-    const rankTag = showRankTag ? ` (${analysis.academyRank}/${analysis.academySize}. Sıra!)` : '';
-    const firstTag = isFirstExamRecord ? ' (İlk Deneme Kaydı)' : '';
+    const rankTag = showRankTag
+      ? ` (Kurum ${analysis.academyRank}/${analysis.academySize}. · Sınıf ${analysis.classRank}/${analysis.classSize}.)`
+      : analysis.academySize > 1
+        ? ` (Kurum ${analysis.academyRank}/${analysis.academySize}.)`
+        : '';
     const shortTopics = prioritizedTopics.slice(0, 2).join(', ') || (weakest?.subject ?? 'Genel tekrar');
     const shortEtut = nextStudyEvent
       ? `${nextStudyEvent.dateFormatted} ${nextStudyEvent.time}`
       : 'Planlanacak';
     return sanitizeExamLabelForGrade(
-      `${academyName}: Sayın Veli, ${analysis.studentName || 'Öğrencimiz'} (${classTag}) ${safeExamTitle}${firstTag}: ${analysis.totalNet.toFixed(2)} Net, ${analysis.estimatedScore.toFixed(1)} Puan (%${successPct}${rankTag}). Konu Eksikleri: ${shortTopics}. Bir Sonraki Etüt: ${shortEtut}.`,
+      `${academyName}: Sayın Veli, ${analysis.studentName || 'Öğrencimiz'} (${classTag}) ${safeExamTitle}: ${analysis.totalNet.toFixed(2)} Net, ${analysis.estimatedScore.toFixed(1)} Puan (%${successPct}${rankTag}). Konu Eksikleri: ${shortTopics}. Bir Sonraki Etüt: ${shortEtut}.`,
       gradeProfile
     );
   }
@@ -824,18 +831,15 @@ export function buildReportCardParentMessage(params: {
       : '';
   const trendNote = prevPoint
     ? `Önceki denemeye göre ${netSign}${netDelta.toFixed(2)} Net (${scoreSign}${scoreDelta.toFixed(1)} Puan) değişim gösterdi.`
-    : `Kurumumuzdaki bu ilk deneme kaydı referans alınarak sonraki sınav hedefi ${analysis.projectedNet.toFixed(1)} Net (${analysis.projectedScore.toFixed(1)} Puan) olarak belirlenmiştir.`;
+    : `Sonraki sınav hedefi ${analysis.projectedNet.toFixed(1)} Net (${analysis.projectedScore.toFixed(1)} Puan) olarak belirlenmiştir.`;
   const topicNote =
     prioritizedTopics.length > 0
       ? ` "${prioritizedTopics.join(', ')}" konularında kısa tekrar yapılması başarıyı hızla artıracaktır.`
       : ' Mevcut kazanım hakimiyetini düzenli soru çözümüyle pekiştirmesi önerilir.';
 
-  const rankPart =
-    analysis.academySize > 1
-      ? ` · Kurum ${analysis.academyRank}/${analysis.academySize}. Sıra`
-      : ' · Kurum İlk Deneme Kaydı';
+  const rankPart = rankDetailsTag;
 
-  const headerBlock = `Sayın Velimiz,\nKurum: ${academyName}\nÖğrenci: ${analysis.studentName || 'Öğrenci'} (${classTag})\nSınav: ${safeExamTitle}${isFirstExamRecord ? ' · İlk Deneme Kaydı' : ''}\nGelişim Durumu: ${developmentStatus}`;
+  const headerBlock = `Sayın Velimiz,\nKurum: ${academyName}\nÖğrenci: ${analysis.studentName || 'Öğrenci'} (${classTag})\nSınav: ${safeExamTitle}\nGelişim Durumu: ${developmentStatus}`;
   const scoreBlock = `Sonuç & Kazanım Özeti:\n• Toplam Sonuç: ${analysis.totalNet.toFixed(2)} Net · ${analysis.estimatedScore.toFixed(1)} Puan (%${successPct} Başarı${rankPart})\n• Soru Dağılımı: ${analysis.totalCorrect} Doğru · ${analysis.totalWrong} Yanlış · ${analysis.totalBlank} Boş (${analysis.totalQuestions} Soru)\n• Ders Netleri: ${subjectNetsLine}\n• Öncelikli Konu Eksikleri: ${topicGapLine}\n• Bir Sonraki Etüt Tarihi: ${nextStudyText}\n${subjectLine}${focusSubjectLine ? `\n${focusSubjectLine}` : ''}`;
 
   if (effectiveMode === 'written-prep-20') {

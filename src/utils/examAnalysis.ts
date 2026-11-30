@@ -635,6 +635,11 @@ export interface EvaluateOmrInput {
   cohortSize?: number;
   classSize?: number;
   cohortAvgNet?: number;
+  academyRank?: number;
+  classRank?: number;
+  academyAvgScore?: number;
+  classAvgScore?: number;
+  publisherName?: string;
   isSampleDemo?: boolean;
 }
 
@@ -942,8 +947,8 @@ export function evaluateOmrExam(input: EvaluateOmrInput): ExamAnalysisResult {
         {
           examName:
             priorRecords.length === 0
-              ? '1. Deneme (İlk Kayıt)'
-              : `${priorRecords.length + 1}. Deneme (Güncel)`,
+              ? (input.examTitle || '1. Deneme')
+              : (input.examTitle || `${priorRecords.length + 1}. Deneme`),
           date: new Date().toLocaleDateString('tr-TR'),
           net: totalNet,
           score: estimatedScore,
@@ -966,15 +971,50 @@ export function evaluateOmrExam(input: EvaluateOmrInput): ExamAnalysisResult {
     ).toFixed(2)
   );
 
-  const percentile = Number(Math.min(99.6, Math.max(4.5, netRatio * 98)).toFixed(1));
   const classSize = input.isSampleDemo
     ? Math.max(1, input.classSize ?? 32)
     : Math.max(1, input.classSize ?? 1);
   const academySize = input.isSampleDemo
     ? Math.max(1, input.cohortSize ?? 420)
     : Math.max(1, input.cohortSize ?? 1);
-  const classRank = classSize <= 1 ? 1 : Math.max(1, Math.min(classSize, Math.round(((100 - percentile) / 100) * classSize) + 1));
-  const academyRank = academySize <= 1 ? 1 : Math.max(1, Math.min(academySize, Math.round(((100 - percentile) / 100) * academySize) + 1));
+
+  const computedDefaultClassRank =
+    classSize <= 1
+      ? 1
+      : Math.max(1, Math.min(classSize, Math.round(((100 - Math.min(99.6, Math.max(4.5, netRatio * 98))) / 100) * classSize) + 1));
+  const computedDefaultAcademyRank =
+    academySize <= 1
+      ? 1
+      : Math.max(1, Math.min(academySize, Math.round(((100 - Math.min(99.6, Math.max(4.5, netRatio * 98))) / 100) * academySize) + 1));
+
+  const classRank =
+    input.classRank !== undefined
+      ? Math.max(1, Math.min(classSize, input.classRank))
+      : computedDefaultClassRank;
+  const academyRank =
+    input.academyRank !== undefined
+      ? Math.max(1, Math.min(academySize, input.academyRank))
+      : computedDefaultAcademyRank;
+
+  const percentile =
+    academySize > 1 && input.academyRank !== undefined
+      ? Number(
+          Math.max(1, Math.min(99.6, ((academySize - academyRank + 1) / academySize) * 100)).toFixed(1)
+        )
+      : Number(Math.min(99.6, Math.max(4.5, netRatio * 98)).toFixed(1));
+
+  const academyAvgScore =
+    input.academyAvgScore !== undefined
+      ? Number(input.academyAvgScore.toFixed(1))
+      : Number(
+          (
+            profile.baseScore +
+            (currentAcademyAvg / Math.max(1, totalQuestions)) *
+              (profile.maxScore - profile.baseScore)
+          ).toFixed(1)
+        );
+  const classAvgScore =
+    input.classAvgScore !== undefined ? Number(input.classAvgScore.toFixed(1)) : estimatedScore;
 
   return {
     studentName: input.studentName.trim(),
@@ -995,6 +1035,9 @@ export function evaluateOmrExam(input: EvaluateOmrInput): ExamAnalysisResult {
     classSize,
     academyRank,
     academySize,
+    academyAvgScore,
+    classAvgScore,
+    publisherName: input.publisherName,
     subjectMetrics,
     topicGaps,
     difficultyMetrics,

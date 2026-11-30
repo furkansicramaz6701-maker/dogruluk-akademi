@@ -180,7 +180,7 @@ export function buildGradeNetProgression(input: {
     const sessions = Array.from(grouped.values()).slice(-6);
     if (sessions.length === 0 && input.liveAnalysis?.hasLiveAnalysis) {
       sessions.push({
-        examName: input.liveAnalysis.examTitle || 'İlk Deneme Kaydı',
+        examName: input.liveAnalysis.examTitle || 'Deneme Sınavı',
         date: new Date().toLocaleDateString('tr-TR'),
         totalQuestions: maxQuestions,
         nets: [input.liveAnalysis.totalNet],
@@ -206,7 +206,7 @@ export function buildGradeNetProgression(input: {
       return {
         id: `live-prog-${input.gradeProfile.id}-${idx + 1}`,
         examName: s.examName,
-        shortLabel: sessions.length === 1 ? '1. İlk Deneme' : `${idx + 1}. Deneme`,
+        shortLabel: `${idx + 1}. Deneme`,
         date: s.date,
         totalQuestions: qCount,
         institutionAvgNet: instAvg,

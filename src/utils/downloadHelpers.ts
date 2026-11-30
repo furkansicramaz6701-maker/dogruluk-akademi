@@ -111,11 +111,44 @@ export async function canvasToBlobSafe(
   return uint8ArrayToBlob(bytes, mimeType);
 }
 
-export function triggerDownload(blob: Blob, filename: string): void {
+export interface DownloadArchiveOptions {
+  skipArchive?: boolean;
+}
+
+type DownloadArchiveInterceptor = (blob: Blob, filename: string) => void;
+let activeArchiveInterceptor: DownloadArchiveInterceptor | null = null;
+
+export function registerDownloadArchiveInterceptor(
+  interceptor: DownloadArchiveInterceptor | null
+): () => void {
+  activeArchiveInterceptor = interceptor;
+  return () => {
+    if (activeArchiveInterceptor === interceptor) {
+      activeArchiveInterceptor = null;
+    }
+  };
+}
+
+export function triggerDownload(
+  blob: Blob,
+  filename: string,
+  options?: DownloadArchiveOptions
+): void {
   if (!blob || blob.size === 0) {
     throw new Error('İndirilecek dosya içeriği boş.');
   }
   const safeName = sanitizeDownloadFilename(filename, 'indirme');
+  if (
+    !options?.skipArchive &&
+    activeArchiveInterceptor &&
+    (blob.type === 'application/pdf' || safeName.toLowerCase().endsWith('.pdf'))
+  ) {
+    try {
+      activeArchiveInterceptor(blob, safeName);
+    } catch {
+      // Never block user file download if archival fails
+    }
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -134,13 +167,14 @@ export function triggerDownload(blob: Blob, filename: string): void {
 
 export async function triggerStaggeredDownloads(
   items: Array<{ blob: Blob; fileName: string }>,
-  delayMs = 260
+  delayMs = 260,
+  options?: DownloadArchiveOptions
 ): Promise<number> {
   let count = 0;
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     if (!item || !item.blob || item.blob.size === 0) continue;
-    triggerDownload(item.blob, item.fileName);
+    triggerDownload(item.blob, item.fileName, options);
     count += 1;
     if (i < items.length - 1 && delayMs > 0) {
       await new Promise((resolve) => window.setTimeout(resolve, delayMs));

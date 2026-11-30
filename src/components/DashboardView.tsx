@@ -26,6 +26,7 @@ import { HEADER_LOGO_PRESETS } from '../data/logos';
 import {
   AcademyThemeId,
   ActiveTab,
+  ArchivedPdfArtifact,
   CoverConfig,
   DynamicCurriculumOverride,
   EducationCalendarEvent,
@@ -63,6 +64,8 @@ import { InstitutionSuccessChart } from './InstitutionSuccessChart';
 import { InstructorCoachingDashboard } from './InstructorCoachingDashboard';
 import { Logo3D } from './Logo3D';
 import { NetProgressionChart } from './NetProgressionChart';
+import { PrizeExamCountdownWidget } from './PrizeExamCountdownWidget';
+import { SavedAnalysisArchivePanel } from './SavedAnalysisArchivePanel';
 import { ThemeSelector } from './ThemeSelector';
 import { WeeklyPerformanceComparison } from './WeeklyPerformanceComparison';
 
@@ -121,6 +124,12 @@ interface DashboardViewProps {
   calendarEvents?: EducationCalendarEvent[];
   onBulkScheduleRemedials?: (events: EducationCalendarEvent[]) => void;
   isPrivateAdminMode?: boolean;
+  archivedPdfs?: ArchivedPdfArtifact[];
+  onDownloadArchivedPdf?: (item: ArchivedPdfArtifact) => Promise<void>;
+  onRestoreArchivedAnalysis?: (item: ArchivedPdfArtifact) => void;
+  onRestoreExamRecord?: (record: PersistedExamRecord) => void;
+  onDeleteArchivedPdf?: (id: string) => void;
+  onDeleteExamRecord?: (id: string) => void;
 }
 
 async function fileToBase64(file: File): Promise<string> {
@@ -180,6 +189,12 @@ export function DashboardView({
   calendarEvents = [],
   onBulkScheduleRemedials,
   isPrivateAdminMode = false,
+  archivedPdfs = [],
+  onDownloadArchivedPdf,
+  onRestoreArchivedAnalysis,
+  onRestoreExamRecord,
+  onDeleteArchivedPdf,
+  onDeleteExamRecord,
 }: DashboardViewProps) {
   const [recCategory, setRecCategory] = useState<'Tümü' | RecommendationCategory>('Tümü');
   const [demoAreaOpen, setDemoAreaOpen] = useState(false);
@@ -443,6 +458,38 @@ export function DashboardView({
           )}
         </div>
       </div>
+
+      {/* Sonraki Ödüllü Denemeye Geri Sayım Widget'ı */}
+      <PrizeExamCountdownWidget
+        activeInstitution={activeInstitution}
+        prizeExams={prizeExamsByInst?.[activeInstitution.id] ?? []}
+        onNavigate={onNavigate}
+      />
+
+      {/* Kalıcı Analiz & İndirilen PDF Kasası (Otomatik Kurtarma) */}
+      {onDownloadArchivedPdf && onRestoreArchivedAnalysis && onRestoreExamRecord && onDeleteArchivedPdf && (
+        <SavedAnalysisArchivePanel
+          institutionId={activeInstitution.id}
+          institutionName={activeInstitution.name}
+          archivedPdfs={archivedPdfs}
+          examHistory={examHistory}
+          activeStudentSummary={{
+            hasLiveAnalysis,
+            studentName: analysis.studentName,
+            studentNumber: analysis.studentNumber,
+            examTitle: analysis.examTitle,
+            net: analysis.totalNet,
+            score: analysis.estimatedScore,
+          }}
+          compact
+          onDownloadArchivedPdf={onDownloadArchivedPdf}
+          onRestoreArchivedAnalysis={onRestoreArchivedAnalysis}
+          onRestoreExamRecord={onRestoreExamRecord}
+          onDeleteArchivedPdf={onDeleteArchivedPdf}
+          onDeleteExamRecord={onDeleteExamRecord}
+          onOpenActiveKarne={() => onNavigate('reports')}
+        />
+      )}
 
       {/* 3D Kare Küp Animasyonu + Aktif Müfredat & MEB PDF Hızlı Yükleme */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

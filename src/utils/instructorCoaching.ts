@@ -249,7 +249,7 @@ export function buildInstructorCoachingDataset(params: {
             kts2Correct: c,
             kts2Wrong: w,
             kts2Blank: b,
-            weakTopicNote: `${params.gradeProfile.subjects[0]?.name ?? 'Genel'} İlk Deneme`,
+            weakTopicNote: `${params.gradeProfile.subjects[0]?.name ?? 'Genel'} Kurum Sınavı`,
           });
         });
     }

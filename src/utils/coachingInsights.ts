@@ -86,11 +86,15 @@ export function buildMultiExamTrendSummary(
 
   const historyPoints = analysis.historicalTrend ?? [];
   const lastPoint = historyPoints.length > 0 ? historyPoints[historyPoints.length - 1] : null;
+  const normExamTitle = (analysis.examTitle || '').trim().toLocaleLowerCase('tr-TR');
   const isCurrentMarker =
     lastPoint !== null &&
     (lastPoint.examName.includes('Son Deneme') ||
       lastPoint.examName.includes('(Güncel)') ||
-      lastPoint.examName.includes('(İlk Kayıt)'));
+      lastPoint.examName.includes('Güncel Sınav') ||
+      lastPoint.examName.includes('(İlk Kayıt)') ||
+      (normExamTitle.length > 0 &&
+        lastPoint.examName.trim().toLocaleLowerCase('tr-TR') === normExamTitle));
   const currentPoint = isCurrentMarker ? lastPoint : null;
   const priorHistory = currentPoint ? historyPoints.slice(0, -1) : historyPoints;
 

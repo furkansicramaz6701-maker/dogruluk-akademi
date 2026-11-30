@@ -46,6 +46,10 @@ import {
   resolvePrizeExamGrades,
   togglePrizeGradeSelection,
 } from '../utils/institutionRankings';
+import {
+  formatIsoDateToTurkish,
+  formatLocalIsoDate,
+} from '../utils/prizeExamCountdown';
 import { shortenInstitutionLabel } from '../utils/institutionSuccessDistribution';
 
 interface InstitutionRankingsBoardProps {
@@ -180,6 +184,7 @@ export function InstitutionRankingsBoard({
   const [prizeTitle, setPrizeTitle] = useState<string>('');
   const [prizeReward, setPrizeReward] = useState<string>('1.ye Ödül & Başarı Belgesi');
   const [prizePeriod, setPrizePeriod] = useState<'daily' | 'weekly' | 'monthly'>('weekly');
+  const [prizeExamDateIso, setPrizeExamDateIso] = useState<string>(() => formatLocalIsoDate());
   const [prizeSelectedGrades, setPrizeSelectedGrades] = useState<GradeLevelId[]>([]);
   const [prizeSourceMode, setPrizeSourceMode] = useState<ExamSourceMode>('kurum');
   const [prizePublisher, setPrizePublisher] = useState<string>('');
@@ -303,6 +308,9 @@ export function InstitutionRankingsBoard({
       gradeId: 'all',
       gradeIds: prizeSelectedGrades,
     });
+    const formattedExamDate = prizeExamDateIso.trim()
+      ? formatIsoDateToTurkish(prizeExamDateIso.trim())
+      : new Date().toLocaleDateString('tr-TR');
     const created: PrizeExamDefinition = {
       id: `prize-${Date.now()}`,
       institutionId: activeInstitution.id,
@@ -313,12 +321,13 @@ export function InstitutionRankingsBoard({
       gradeIds: orderedGrades.length > 0 ? orderedGrades : undefined,
       sourceMode: prizeSourceMode,
       publisherName: prizeSourceMode === 'farkli-yayin' ? prizePublisher.trim() || undefined : undefined,
-      examDate: new Date().toLocaleDateString('tr-TR'),
+      examDate: formattedExamDate,
       createdAt: new Date().toISOString(),
     };
     onCreatePrizeExam(created);
     onActivatePrizeExamForOmr(created.id);
     setPrizeTitle('');
+    setPrizeExamDateIso(formatLocalIsoDate());
     setShowPrizeCreator(false);
   };
 
@@ -364,7 +373,7 @@ export function InstitutionRankingsBoard({
           style={{ borderColor: 'var(--accent-primary)' }}
         >
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-            <label className="lg:col-span-4 block text-xs font-semibold">
+            <label className="lg:col-span-3 block text-xs font-semibold">
               <span style={{ color: 'var(--text-secondary)' }}>Ödüllü Deneme Adı</span>
               <input
                 type="text"
@@ -389,6 +398,17 @@ export function InstitutionRankingsBoard({
               />
             </label>
             <label className="lg:col-span-2 block text-xs font-semibold">
+              <span style={{ color: 'var(--text-secondary)' }}>Sınav Tarihi</span>
+              <input
+                type="date"
+                data-testid="prize-exam-date-input"
+                value={prizeExamDateIso}
+                onChange={(e) => setPrizeExamDateIso(e.target.value)}
+                className="mt-1 w-full rounded-lg px-2.5 py-2 text-xs surface-card border font-mono-num font-bold"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              />
+            </label>
+            <label className="lg:col-span-2 block text-xs font-semibold">
               <span style={{ color: 'var(--text-secondary)' }}>Dönem</span>
               <select
                 data-testid="prize-exam-period-select"
@@ -402,7 +422,7 @@ export function InstitutionRankingsBoard({
                 <option value="monthly">Aylık</option>
               </select>
             </label>
-            <div className="lg:col-span-3 block text-xs font-semibold">
+            <div className="lg:col-span-2 block text-xs font-semibold">
               <span style={{ color: 'var(--text-secondary)' }}>Deneme Kaynağı</span>
               <div className="mt-1 grid grid-cols-2 gap-1.5" role="group" aria-label="Ödüllü deneme kaynağı">
                 <button
@@ -590,7 +610,7 @@ export function InstitutionRankingsBoard({
                       {gradesLabel} · {sourceLabel}
                     </div>
                     <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                      {px.prizeDescription} · {px.period === 'daily' ? 'Günlük' : px.period === 'weekly' ? 'Haftalık' : 'Aylık'}
+                      {px.prizeDescription} · {px.period === 'daily' ? 'Günlük' : px.period === 'weekly' ? 'Haftalık' : 'Aylık'} · Tarih: {px.examDate}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">

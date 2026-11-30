@@ -223,18 +223,18 @@ export function buildStudentGrowthChartData(params: {
 
   if (completedHistory.length <= 1) {
     const onlyPt = completedHistory[0];
-    const examLabel = onlyPt?.examName || '1. Deneme (İlk Kayıt)';
+    const cleanExamName = sanitizeExamLabelForGrade(
+      openEndedAnalysis?.examTitle || analysis.examTitle || onlyPt?.examName || 'Güncel Deneme',
+      gradeProfile
+    );
     const acadNet = round2(onlyPt?.academyAvgNet ?? currentNet);
     checkpoints.push({
       id: 'term-1',
-      label: '1. Deneme (İlk Kayıt)',
-      shortLabel: '1. İlk Deneme',
-      examName: sanitizeExamLabelForGrade(
-        openEndedAnalysis?.examTitle || analysis.examTitle || examLabel,
-        gradeProfile
-      ),
+      label: cleanExamName,
+      shortLabel: 'Güncel Sınav',
+      examName: cleanExamName,
       dateLabel: onlyPt?.date || new Date().toLocaleDateString('tr-TR'),
-      termLabel: 'İlk Deneme Kaydı',
+      termLabel: 'Güncel Sınav Sonucu',
       studentNet: currentNet,
       academyAvgNet: acadNet,
       targetNet,
@@ -243,7 +243,7 @@ export function buildStudentGrowthChartData(params: {
       targetScore,
       netDeltaFromPrev: 0,
       scoreDeltaFromPrev: 0,
-      statusNote: 'Kurumumuzdaki İlk Deneme Kaydı',
+      statusNote: 'Kurum & Sınıf Sınav Değerlendirmesi',
       isCurrent: true,
       isProjected: false,
     });

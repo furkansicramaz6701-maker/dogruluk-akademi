@@ -32,6 +32,7 @@ import {
 import QRCode from 'qrcode';
 import { getLogoPreset } from '../data/logos';
 import {
+  ArchivedPdfArtifact,
   CoachingInsightsReport,
   CoverConfig,
   CustomParentMessageTemplate,
@@ -54,11 +55,13 @@ import {
 } from '../utils/downloadHelpers';
 import {
   buildStandaloneHtmlReport,
+  generateBulkKarneAndParentZip,
   generateParentInformationReportPdf,
   generateStudentReportCardPdf,
   generateStudentReportCardPdfWithPreview,
   triggerDownload,
 } from '../utils/pdfAndZip';
+import { buildInstitutionScoreAnalytics } from '../utils/institutionScoreAnalytics';
 import { buildOpenEndedParentMessage } from '../utils/openEndedExam';
 import { isSingleSubjectAnalysis } from '../utils/singleSubjectKarne';
 import {
@@ -74,15 +77,23 @@ import {
   resolveReportCardDevelopmentStatus,
   sanitizeExamLabelForGrade,
 } from '../utils/weeklyAnalysis';
+import {
+  buildLast5ExamsChartData,
+  buildWhatsAppParentVisualTemplate,
+} from '../utils/studentLast5History';
 import { CoachingInsightsPanel } from './CoachingInsightsPanel';
 import { DigitalKarneQrCard } from './DigitalKarneQrCard';
 import { DynamicAchievementBadge } from './DynamicAchievementBadge';
 import { FurkanDigitalSignature } from './FurkanDigitalSignature';
+import { InstitutionScoreHistogramChart } from './InstitutionScoreHistogramChart';
 import { KarneTrendSparkline } from './KarneTrendSparkline';
+import { KurumPuanListesiPanel } from './KurumPuanListesiPanel';
 import { MultiExamComparativeChart } from './MultiExamComparativeChart';
 import { PdfPreviewDocType, PdfPreviewModal } from './PdfPreviewModal';
 import { ReportsAnalysisChart } from './ReportsAnalysisChart';
+import { SavedAnalysisArchivePanel } from './SavedAnalysisArchivePanel';
 import { SingleSubjectKarneSection } from './SingleSubjectKarneSection';
+import { StudentLast5LineChart } from './StudentLast5LineChart';
 import { SubjectBreakdownSection } from './SubjectBreakdownSection';
 
 interface ReportsAnalysisViewProps {
@@ -106,6 +117,13 @@ interface ReportsAnalysisViewProps {
   onOpenWeeklyList?: () => void;
   onOpenOmr?: () => void;
   onOpenOpenEndedTab?: () => void;
+  archivedPdfs?: ArchivedPdfArtifact[];
+  publisherName?: string;
+  onDownloadArchivedPdf?: (item: ArchivedPdfArtifact) => Promise<void>;
+  onRestoreArchivedAnalysis?: (item: ArchivedPdfArtifact) => void;
+  onRestoreExamRecord?: (record: PersistedExamRecord) => void;
+  onDeleteArchivedPdf?: (id: string) => void;
+  onDeleteExamRecord?: (id: string) => void;
 }
 
 const REPORT_CARDS: Array<{ id: ReportCardType; label: string; icon: typeof Award }> = [
@@ -149,6 +167,13 @@ export function ReportsAnalysisView({
   onOpenWeeklyList,
   onOpenOmr,
   onOpenOpenEndedTab,
+  archivedPdfs = [],
+  publisherName,
+  onDownloadArchivedPdf,
+  onRestoreArchivedAnalysis,
+  onRestoreExamRecord,
+  onDeleteArchivedPdf,
+  onDeleteExamRecord,
 }: ReportsAnalysisViewProps) {
   const [activeReport, setActiveReport] = useState<ReportCardType>('genel-basari');
   const [activeDetail, setActiveDetail] = useState<DetailedAnalysisType>('kazanim-eksikligi');
@@ -161,6 +186,8 @@ export function ReportsAnalysisView({
   const [coachError, setCoachError] = useState<string | null>(null);
   const [pdfDownloading, setPdfDownloading] = useState(false);
   const [parentPdfDownloading, setParentPdfDownloading] = useState(false);
+  const [bulkZipDownloading, setBulkZipDownloading] = useState(false);
+  const [bulkZipProgress, setBulkZipProgress] = useState<string | null>(null);
   const [parentPdfNotice, setParentPdfNotice] = useState<string | null>(null);
   const [customQrBaseUrl, setCustomQrBaseUrl] = useState<string>('');
   const [embedQrInPdf, setEmbedQrInPdf] = useState<boolean>(true);
@@ -175,8 +202,41 @@ export function ReportsAnalysisView({
 
   const effectiveInstitutionName = institutionName || cover.academyName;
   const effectiveCode8 = institutionCode8 || cover.institutionCode8 || '48291045';
+  const effectivePublisherName = (analysis.publisherName || publisherName || '').trim();
   const logoPreset = getLogoPreset(cover.logoStyleId);
   const safeExamTitle = sanitizeExamLabelForGrade(analysis.examTitle, gradeProfile);
+
+  const institutionScoreSummary = useMemo(
+    () =>
+      buildInstitutionScoreAnalytics({
+        examHistory,
+        weeklyEntries,
+        weeklyQuestionCount,
+        gradeProfile,
+        penaltyDivisor: analysis.penaltyDivisor,
+        liveAnalysis: hasLiveAnalysis
+          ? {
+              hasLiveAnalysis,
+              analysis,
+              examTitle: safeExamTitle,
+              examDate: cover.examDate,
+              publisherName: effectivePublisherName,
+            }
+          : undefined,
+      }),
+    [
+      examHistory,
+      weeklyEntries,
+      weeklyQuestionCount,
+      gradeProfile,
+      analysis,
+      hasLiveAnalysis,
+      safeExamTitle,
+      cover.examDate,
+      effectivePublisherName,
+    ]
+  );
+
   const successPct =
     analysis.totalQuestions > 0
       ? Math.max(0, Math.round((analysis.totalNet / analysis.totalQuestions) * 100))
@@ -289,6 +349,7 @@ export function ReportsAnalysisView({
     useState<CoachingInsightsReport | null>(null);
   const [quickShareOpen, setQuickShareOpen] = useState<boolean>(false);
   const [quickShareCopied, setQuickShareCopied] = useState<boolean>(false);
+  const [whatsappTemplateCopied, setWhatsappTemplateCopied] = useState<boolean>(false);
   const quickShareRef = useRef<HTMLElement | null>(null);
   const [templateMode, setTemplateMode] = useState<ParentMessageTemplateMode>(() =>
     !hasLiveAnalysis && openEndedAnalysis ? 'open-ended-10' : 'auto'
@@ -497,6 +558,43 @@ export function ReportsAnalysisView({
     }
   };
 
+  const handleDownloadBulkKarneParentZip = async () => {
+    setBulkZipDownloading(true);
+    setBulkZipProgress(null);
+    setParentPdfNotice(null);
+    try {
+      const { blob, filename, studentCount } = await generateBulkKarneAndParentZip({
+        summary: institutionScoreSummary,
+        activeAnalysis: analysis,
+        hasLiveAnalysis,
+        cover,
+        gradeProfile,
+        academyName: effectiveInstitutionName,
+        institutionCode8: effectiveCode8,
+        examTitle: safeExamTitle,
+        publisherName: effectivePublisherName,
+        embedQr: embedQrInPdf,
+        qrBaseUrl: customQrBaseUrl,
+        onProgress: (done, total, stuName) => {
+          setBulkZipProgress(`${done}/${total} · ${stuName}`);
+        },
+      });
+      triggerDownload(blob, filename);
+      setParentPdfNotice(
+        `${filename} (${studentCount} öğrenci için Karne Analizi + Veli Bilgilendirme Raporu + Kurum Puan Listesi) indirildi.`
+      );
+    } catch (err) {
+      setParentPdfNotice(
+        err instanceof Error
+          ? `Toplu Karne & Veli ZIP arşivi oluşturulamadı: ${err.message}`
+          : 'Toplu Karne & Veli ZIP arşivi oluşturulamadı.'
+      );
+    } finally {
+      setBulkZipDownloading(false);
+      setBulkZipProgress(null);
+    }
+  };
+
   const renderPdfPreview = async (docType: PdfPreviewDocType) => {
     const reqId = ++previewRequestIdRef.current;
     setPreviewDocType(docType);
@@ -634,6 +732,62 @@ Haftalık Aksiyon Planı:
 3. Boş bırakılan ${analysis.totalBlank} soru için süre tutarak branş denemesi çöz.
 4. Mevcut ivmenle bir sonraki denemede ${analysis.projectedNet.toFixed(1)} net (${analysis.projectedScore.toFixed(1)} puan) bandına ulaşabilirsin.`;
 
+  const last5ChartSummary = useMemo(
+    () =>
+      buildLast5ExamsChartData(
+        examHistory,
+        {
+          studentNumber: effectiveAnalysisForTemplate.studentNumber,
+          studentName: effectiveAnalysisForTemplate.studentName,
+        },
+        hasLiveAnalysis
+          ? {
+              hasLiveAnalysis,
+              analysis: effectiveAnalysisForTemplate,
+              examTitle: safeExamTitle,
+              examDate: cover.examDate || new Date().toLocaleDateString('tr-TR'),
+              publisherName,
+            }
+          : undefined
+      ),
+    [
+      examHistory,
+      effectiveAnalysisForTemplate,
+      hasLiveAnalysis,
+      safeExamTitle,
+      cover.examDate,
+      publisherName,
+    ]
+  );
+
+  const handleWhatsAppShareTemplateCopy = async () => {
+    const nextStudyText = nextStudyEvent
+      ? `${nextStudyEvent.date} (${nextStudyEvent.time}) · ${nextStudyEvent.title}`
+      : undefined;
+    const formatted = buildWhatsAppParentVisualTemplate({
+      academyName: effectiveInstitutionName,
+      analysis: effectiveAnalysisForTemplate,
+      gradeProfile,
+      examDate: cover.examDate,
+      publisherName,
+      last5Summary: last5ChartSummary,
+      nextStudyText,
+    });
+    setParentMessage(formatted);
+    setWhatsappTemplateCopied(true);
+    setParentPdfNotice(
+      'WhatsApp Paylaşım Şablonu öğrenci netleri ve görsel başarı çubuklarıyla panoya kopyalandı.'
+    );
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(formatted);
+      }
+    } catch {
+      // Ignore clipboard permission errors in restricted contexts
+    }
+    window.setTimeout(() => setWhatsappTemplateCopied(false), 2600);
+  };
+
   const quickShareSummary = useMemo(
     () =>
       buildQuickShareWhatsAppSummary({
@@ -699,10 +853,29 @@ Haftalık Aksiyon Planı:
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={() => void handleWhatsAppShareTemplateCopy()}
+            data-testid="whatsapp-share-template-btn"
+            title="Öğrencinin netlerini, ders başarı çubuklarını ve son 5 deneme grafiğini doğrudan WhatsApp mesaj şablonu olarak kopyala"
+            className="btn-3d px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {whatsappTemplateCopied ? (
+              <>
+                <Check className="w-4 h-4" aria-hidden="true" />
+                <span>WhatsApp Şablonu Kopyalandı</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" aria-hidden="true" />
+                <span>WhatsApp Paylaşım Şablonu</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={handleQuickShareTrigger}
             data-testid="reports-quick-share-btn"
             title="Öğrenci sonuçlarını, güçlü yönlerini ve Coaching Insights çalışma odak alanını WhatsApp uyumlu özet olarak oluştur"
-            className="btn-3d px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="btn-3d-secondary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Share2 className="w-4 h-4" aria-hidden="true" />
             <span>Hızlı Paylaş (WhatsApp)</span>
@@ -780,6 +953,29 @@ Haftalık Aksiyon Planı:
               </button>
             </>
           )}
+          <button
+            type="button"
+            disabled={
+              bulkZipDownloading ||
+              (!hasLiveAnalysis && institutionScoreSummary.totalStudents === 0)
+            }
+            onClick={() => void handleDownloadBulkKarneParentZip()}
+            data-testid="reports-bulk-karne-parent-zip-btn"
+            title="Kurumdaki tüm öğrenciler için Karne Analizi PDF ve Veli Bilgilendirme PDF raporlarını tek ZIP dosyasında indir"
+            className="btn-3d px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            {bulkZipDownloading ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>{bulkZipProgress ? `ZIP (${bulkZipProgress})` : 'Toplu ZIP Hazırlanıyor...'}</span>
+              </>
+            ) : (
+              <>
+                <Archive className="w-4 h-4" aria-hidden="true" />
+                <span>Toplu Karne &amp; Veli PDF (ZIP)</span>
+              </>
+            )}
+          </button>
           {onOpenWeeklyList && (
             <button
               type="button"
@@ -1241,6 +1437,9 @@ Haftalık Aksiyon Planı:
                     Toplam Net: {analysis.totalNet.toFixed(2)} Net · {analysis.estimatedScore.toFixed(1)} Puan (%
                     {successPct})
                   </div>
+                  <div className="font-mono-num">
+                    Kurum Sırası: <strong>{analysis.academyRank}. / {analysis.academySize}</strong> · Sınıf Sırası ({analysis.classroom}): <strong>{analysis.classRank}. / {analysis.classSize}</strong>
+                  </div>
                   <div>Ders Netleri: {subjectNetsSummary}</div>
                   <div>Gelişim Durumu: <strong style={{ color: 'var(--accent-primary)' }}>{developmentStatus}</strong></div>
                 </>
@@ -1383,7 +1582,7 @@ Haftalık Aksiyon Planı:
                   ? [
                       ...(examHistory.length > 0 ? analysis.historicalTrend.slice(0, 4) : []),
                       {
-                        examName: '1. Deneme (Açık Uçlu İlk Kayıt)',
+                        examName: openEndedAnalysis.examTitle || 'Açık Uçlu Sınav',
                         date: new Date().toLocaleDateString('tr-TR'),
                         net: Number((openEndedAnalysis.totalScore / 10).toFixed(2)),
                         score: openEndedAnalysis.totalScore,
@@ -1426,6 +1625,38 @@ Haftalık Aksiyon Planı:
         onChangeCustomBaseUrl={setCustomQrBaseUrl}
         onToggleEmbedQrInPdf={setEmbedQrInPdf}
         onOpenPreviewModal={() => handleOpenPdfPreview('parent')}
+      />
+
+      <StudentLast5LineChart
+        examHistory={examHistory}
+        analysis={analysis}
+        hasLiveAnalysis={hasLiveAnalysis}
+        examTitle={safeExamTitle}
+        examDate={cover.examDate}
+        publisherName={publisherName}
+        onOpenOmr={onOpenOmr}
+      />
+
+      <InstitutionScoreHistogramChart
+        summary={institutionScoreSummary}
+        activeStudentName={analysis.studentName}
+        activeStudentScore={analysis.estimatedScore}
+        hasLiveAnalysis={hasLiveAnalysis}
+        onOpenOmr={onOpenOmr}
+        onOpenWeeklyList={onOpenWeeklyList}
+      />
+
+      <KurumPuanListesiPanel
+        summary={institutionScoreSummary}
+        academyName={effectiveInstitutionName}
+        institutionCode8={effectiveCode8}
+        gradeProfile={gradeProfile}
+        cover={cover}
+        examTitle={safeExamTitle}
+        publisherName={effectivePublisherName}
+        bulkZipBusy={bulkZipDownloading}
+        onDownloadBulkZip={handleDownloadBulkKarneParentZip}
+        onRestoreExamRecord={onRestoreExamRecord}
       />
 
       <ReportsAnalysisChart
@@ -1690,32 +1921,116 @@ Haftalık Aksiyon Planı:
         {/* 1. Genel Başarı & Net Karnesi */}
         {activeReport === 'genel-basari' && (
           <div className="space-y-5">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-              <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Toplam Net</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
-                  {analysis.totalNet.toFixed(2)}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+              <div className="surface-alt rounded-lg p-3.5" data-testid="karne-kpi-net">
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Toplam Net &amp; D / Y / B
                 </div>
-              </div>
-              <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Doğru / Yanlış / Boş</div>
-                <div className="text-lg font-display font-bold font-mono-num mt-1">
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                  {analysis.totalNet.toFixed(2)} Net
+                </div>
+                <div className="text-[11px] font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
                   {analysis.totalCorrect}D · {analysis.totalWrong}Y · {analysis.totalBlank}B
                 </div>
               </div>
-              <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Tahmini Puan</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+              <div className="surface-alt rounded-lg p-3.5" data-testid="karne-kpi-kurum-score">
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Kurum Puanı
+                </div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1" style={{ color: 'var(--accent-primary)' }}>
                   {analysis.estimatedScore.toFixed(1)}
                 </div>
+                <div className="text-[11px] font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
+                  Kurum Ort: {(analysis.academyAvgScore ?? analysis.estimatedScore).toFixed(1)} Puan
+                </div>
               </div>
-              <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Akademi Sırası</div>
+              <div
+                className={`rounded-lg p-3.5 border ${
+                  analysis.academyRank <= 3
+                    ? 'bg-amber-50/70 dark:bg-amber-950/20 border-amber-300/60 dark:border-amber-700/50'
+                    : 'surface-alt'
+                }`}
+                style={analysis.academyRank > 3 ? { borderColor: 'var(--border-subtle)' } : undefined}
+                data-testid="karne-kpi-kurum-rank"
+              >
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Kurum Sırası
+                </div>
                 <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
-                  {analysis.academyRank} / {analysis.academySize}
+                  {analysis.academyRank}. / {analysis.academySize}
+                </div>
+                <div className="text-[11px] font-semibold mt-1" style={{ color: analysis.academyRank <= 3 ? '#b45309' : 'var(--text-secondary)' }}>
+                  {analysis.academyRank === 1
+                    ? 'Kurum 1.si'
+                    : analysis.academyRank === 2
+                      ? 'Kurum 2.si'
+                      : analysis.academyRank === 3
+                        ? 'Kurum 3.sü'
+                        : `${effectiveInstitutionName} Geneli`}
+                </div>
+              </div>
+              <div
+                className={`rounded-lg p-3.5 border ${
+                  analysis.classRank <= 3
+                    ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-300/60 dark:border-emerald-700/50'
+                    : 'surface-alt'
+                }`}
+                style={analysis.classRank > 3 ? { borderColor: 'var(--border-subtle)' } : undefined}
+                data-testid="karne-kpi-class-rank"
+              >
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Sınıf Sırası ({analysis.classroom})
+                </div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                  {analysis.classRank}. / {analysis.classSize}
+                </div>
+                <div className="text-[11px] font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
+                  Sınıf Puan Ort: {(analysis.classAvgScore ?? analysis.estimatedScore).toFixed(1)}
                 </div>
               </div>
             </div>
+
+            {hasLiveAnalysis && analysis.topicGaps.length > 0 && (
+              <div
+                className="surface-alt rounded-xl p-4 border space-y-2.5"
+                style={{ borderColor: 'var(--border-subtle)' }}
+                data-testid="karne-priority-topic-gaps"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold">
+                    Öncelikli Konu Eksikleri ve Telafi Odağı
+                  </span>
+                  {effectivePublisherName && (
+                    <span className="text-[11px] font-bold" style={{ color: 'var(--accent-primary)' }}>
+                      Yayın: {effectivePublisherName}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {[...analysis.topicGaps]
+                    .sort((a, b) => a.masteryPct - b.masteryPct || b.wrong + b.blank - (a.wrong + a.blank))
+                    .slice(0, 4)
+                    .map((gap) => (
+                      <div
+                        key={`${gap.subject}-${gap.gainCode}-${gap.topic}`}
+                        className="surface-card rounded-lg p-2.5 border text-xs space-y-1"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-bold truncate">{gap.subject}</span>
+                          <span className="font-mono-num font-extrabold text-rose-600 dark:text-rose-400">
+                            %{gap.masteryPct}
+                          </span>
+                        </div>
+                        <div className="font-semibold text-[11px] line-clamp-2">{gap.topic}</div>
+                        <div className="text-[10px] font-mono-num" style={{ color: 'var(--text-secondary)' }}>
+                          {gap.wrong}Y · {gap.blank}B · {gap.status}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
 
             {/* SVG Bar Chart: Öğrenci Net vs Akademi Ort. */}
             <div className="surface-alt rounded-xl p-4">
@@ -1847,25 +2162,37 @@ Haftalık Aksiyon Planı:
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="surface-alt rounded-lg p-4">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Şube Sıralaması</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
-                  {analysis.classRank} / {analysis.classSize}
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Sınıf Sıralaması &amp; Sınıf Puanı
                 </div>
-                <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>{analysis.classroom}</div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                  {analysis.classRank}. / {analysis.classSize}
+                </div>
+                <div className="text-xs font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
+                  {analysis.classroom} · Sınıf Puan Ort: {(analysis.classAvgScore ?? analysis.estimatedScore).toFixed(1)}
+                </div>
               </div>
               <div className="surface-alt rounded-lg p-4">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Kurum Geneli Sıra</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
-                  {analysis.academyRank} / {analysis.academySize}
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Kurum Sıralaması &amp; Kurum Puanı
                 </div>
-                <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>Doğruluk Akademi Geneli</div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                  {analysis.academyRank}. / {analysis.academySize}
+                </div>
+                <div className="text-xs font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
+                  {effectiveInstitutionName} · Kurum Ort: {(analysis.academyAvgScore ?? analysis.estimatedScore).toFixed(1)}
+                </div>
               </div>
               <div className="surface-alt rounded-lg p-4">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Tahmini Yüzdelik Dilim</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
-                  %{(100 - analysis.percentile).toFixed(1)}
+                <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+                  Kurum Puanı &amp; Yüzdelik Dilim
                 </div>
-                <div className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>Üst dilim başarısı</div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                  {analysis.estimatedScore.toFixed(1)} Puan
+                </div>
+                <div className="text-xs font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
+                  Tahmini Dilim: %{(100 - analysis.percentile).toFixed(1)}
+                </div>
               </div>
             </div>
 
@@ -2384,6 +2711,28 @@ Haftalık Aksiyon Planı:
         />
       </footer>
       </>
+      )}
+
+      {onDownloadArchivedPdf && onRestoreArchivedAnalysis && onRestoreExamRecord && onDeleteArchivedPdf && (
+        <SavedAnalysisArchivePanel
+          institutionId={activeInstitutionId || 'inst-dogruluk-merkez'}
+          institutionName={effectiveInstitutionName}
+          archivedPdfs={archivedPdfs}
+          examHistory={examHistory}
+          activeStudentSummary={{
+            hasLiveAnalysis,
+            studentName: analysis.studentName,
+            studentNumber: analysis.studentNumber,
+            examTitle: analysis.examTitle,
+            net: analysis.totalNet,
+            score: analysis.estimatedScore,
+          }}
+          onDownloadArchivedPdf={onDownloadArchivedPdf}
+          onRestoreArchivedAnalysis={onRestoreArchivedAnalysis}
+          onRestoreExamRecord={onRestoreExamRecord}
+          onDeleteArchivedPdf={onDeleteArchivedPdf}
+          onDeleteExamRecord={onDeleteExamRecord}
+        />
       )}
 
       <PdfPreviewModal

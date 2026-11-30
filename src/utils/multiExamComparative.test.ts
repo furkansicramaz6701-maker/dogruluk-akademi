@@ -31,7 +31,7 @@ test('buildMultiExamComparativeDataset anchors Exam 5 to active subject metrics'
     isSamplePreview: false,
   });
   assert.equal(liveSingle.examPoints.length, 1);
-  assert.equal(liveSingle.examPoints[0].examLabel, '1. Deneme (İlk Kayıt)');
+  assert.equal(liveSingle.examPoints[0].examLabel, 'LGS Deneme 5');
 
   const dataset = buildMultiExamComparativeDataset({
     analysis,

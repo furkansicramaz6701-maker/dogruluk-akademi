@@ -55,7 +55,7 @@ test('buildParentInformationReportData builds grade-safe live parent report with
   assert.equal(/\b(TYT|AYT|YKS)\b/i.test(report.parentNote), false);
   assert.ok(report.subjectRows.length >= 4);
   assert.equal(report.trendSeries.length, 1);
-  assert.equal(report.trendSeries[0].label, '1. Deneme (İlk Kayıt)');
+  assert.equal(report.trendSeries[0].label, report.examTitle);
   assert.ok(report.prioritizedTopics.length > 0);
   assert.equal(report.nextStudySession.scheduled, true);
   assert.ok(report.nextStudySession.summaryLine.includes('22.11.2026'));

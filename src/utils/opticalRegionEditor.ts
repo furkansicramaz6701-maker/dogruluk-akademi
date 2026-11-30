@@ -179,7 +179,11 @@ export function isImageUploadFile(file: { name?: string; type?: string }): boole
   const mime = (file.type ?? '').toLowerCase();
   if (mime.startsWith('image/')) return true;
   const name = (file.name ?? '').toLowerCase();
-  return /\.(png|jpe?g|webp|bmp|gif|heic|heif)$/i.test(name);
+  if (/\.(png|jpe?g|webp|bmp|gif|heic|heif)$/i.test(name)) return true;
+  if ((!mime || mime === 'application/octet-stream') && !/\.(pdf|xlsx?|csv|txt|json)$/i.test(name)) {
+    return true;
+  }
+  return false;
 }
 
 export function formatCropRegionSummary(

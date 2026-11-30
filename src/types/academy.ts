@@ -129,6 +129,7 @@ export interface ExamQuestion {
   explanation: string;
   source: QuestionSource;
   sourceUrl?: string;
+  publisherName?: string;
   visual?: QuestionVisualSpec;
 }
 
@@ -404,6 +405,9 @@ export interface ExamAnalysisResult {
   historicalTrend: HistoricalExamPoint[];
   projectedScore: number;
   projectedNet: number;
+  academyAvgScore?: number;
+  classAvgScore?: number;
+  publisherName?: string;
   aiCoachSummary?: string;
   columnAlignment?: BookletColumnAlignmentReport;
 }
@@ -662,6 +666,25 @@ export interface PrizeExamDefinition {
   createdAt: string;
 }
 
+export type ScheduledExamCategory = 'odullu' | 'kurum' | 'tg' | 'haftalik';
+
+export interface ScheduledExamPlan {
+  id: string;
+  institutionId: string;
+  title: string;
+  category: ScheduledExamCategory;
+  examDate: string;
+  grades: GradeLevelId[];
+  sourceMode: ExamSourceMode;
+  publisherName?: string;
+  bookletMode?: BookletDistributionPattern;
+  questionCount?: number;
+  prizeDescription?: string;
+  notes?: string;
+  linkedPrizeExamId?: string;
+  createdAt: string;
+}
+
 export interface PersistedExamRecord {
   id: string;
   institutionId: string;
@@ -687,6 +710,10 @@ export interface PersistedExamRecord {
   totalNet: number;
   estimatedScore: number;
   maxScore: number;
+  studentAnswersRaw?: string;
+  answerKeyRaw?: string;
+  penaltyDivisor?: PenaltyDivisor;
+  aiCoachSummary?: string;
   subjectMetrics?: Array<{
     subject: string;
     total: number;
@@ -696,6 +723,67 @@ export interface PersistedExamRecord {
     net: number;
     accuracyPct: number;
   }>;
+}
+
+export type PdfArchiveCategory =
+  | 'karne'
+  | 'veli-raporu'
+  | 'optik'
+  | 'kitapcik'
+  | 'haftalik-liste'
+  | 'kurum-siralama'
+  | 'acik-uclu'
+  | 'diger';
+
+export interface ArchivedPdfArtifact {
+  id: string;
+  institutionId: string;
+  category: PdfArchiveCategory;
+  title: string;
+  fileName: string;
+  createdAt: string;
+  byteSize: number;
+  hasBlobInVault: boolean;
+  studentName?: string;
+  studentNumber8?: string;
+  classroom?: string;
+  gradeId?: GradeLevelId;
+  examTitle?: string;
+  examDate?: string;
+  bookletCode?: BookletCode;
+  subjectScopeId?: string;
+  totalQuestions?: number;
+  totalCorrect?: number;
+  totalWrong?: number;
+  totalNet?: number;
+  estimatedScore?: number;
+  maxScore?: number;
+  studentAnswersRaw?: string;
+  answerKeyRaw?: string;
+  penaltyDivisor?: PenaltyDivisor;
+  aiCoachSummary?: string;
+  examSourceMode?: ExamSourceMode;
+}
+
+export interface ActiveOmrSessionSnapshot {
+  institutionId: string;
+  gradeId: GradeLevelId;
+  studentAnswersRaw: string;
+  answerKeyRaw: string;
+  studentName: string;
+  studentNumber: string;
+  classroom: string;
+  penaltyDivisor: PenaltyDivisor;
+  hasLiveAnalysis: boolean;
+  examSourceMode: ExamSourceMode;
+  externalPublisherConfig: ExternalPublisherExamConfig;
+  bookletCode: BookletCode;
+  bookletNumber: string;
+  examTitle: string;
+  examDate: string;
+  aiCoachSummary?: string;
+  openEndedAnalysis?: OpenEndedPaperAnalysis | null;
+  savedAt: string;
 }
 
 export type QrPreCheckStatus = 'none' | 'matched' | 'mismatch' | 'unregistered';

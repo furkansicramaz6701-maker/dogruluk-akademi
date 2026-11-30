@@ -240,7 +240,7 @@ test('parseAnswerStringWithQrPreCheck detects QR student match, mismatch, and ex
   assert.equal(mismatched.extractedSubjectName, 'Matematik');
 });
 
-test('evaluateOmrExam produces 1. Deneme (İlk Kayıt) and zero fake cohort sizes for solo live evaluation', () => {
+test('evaluateOmrExam produces clean examTitle and zero fake cohort sizes for solo live evaluation', () => {
   const qs = buildAutoExamQuestions('7', 'dengeli', 12, 'Matematik');
   const key = qs.map((q) => q.correctOption);
   const stu: (string | null)[] = [...key.slice(0, 10), 'B', null];
@@ -248,7 +248,7 @@ test('evaluateOmrExam produces 1. Deneme (İlk Kayıt) and zero fake cohort size
     studentName: 'Alihan Sarı',
     studentNumber: '48192034',
     classroom: '7-A',
-    examTitle: 'Matematik 12 Soruluk İlk Tarama',
+    examTitle: 'Matematik 12 Soruluk Tarama',
     gradeId: '7',
     penaltyDivisor: 3,
     studentAnswers: stu,
@@ -257,7 +257,7 @@ test('evaluateOmrExam produces 1. Deneme (İlk Kayıt) and zero fake cohort size
   });
 
   assert.equal(res.historicalTrend.length, 1);
-  assert.equal(res.historicalTrend[0].examName, '1. Deneme (İlk Kayıt)');
+  assert.equal(res.historicalTrend[0].examName, 'Matematik 12 Soruluk Tarama');
   assert.equal(res.classSize, 1);
   assert.equal(res.academySize, 1);
   assert.equal(res.classRank, 1);

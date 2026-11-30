@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeTargetDimensions,
+  formatAnswerKeyAsReadableText,
   inferImageMimeType,
   normalizeDetectedAnswersString,
+  parseFormattedAnswerKeyText,
   resolveTargetKeyBooklet,
   safeParseOmrApiResponse,
 } from './omrImagePrep';
@@ -48,14 +50,43 @@ test('resolveTargetKeyBooklet respects explicit booklet A upload over ambiguous 
   );
 });
 
-test('normalizeDetectedAnswersString strips question numbers and restricts invalid options', () => {
+test('normalizeDetectedAnswersString strips question numbers, restricts options, and ignores Turkish prose headers', () => {
   const numbered = '1-A 2.B 3:C 4) D 5- - 6-E 7-A 8-B 9-C 10-D 11-A 12-B';
   assert.equal(normalizeDetectedAnswersString(numbered, 12, 4), 'ABCD--ABCDAB');
   assert.equal(normalizeDetectedAnswersString('a b c d e - a b c d e a', 12, 5), 'ABCDE-ABCDEA');
   assert.equal(normalizeDetectedAnswersString('ABCDEABCD', 12, 4), 'ABCD-ABCD');
+
+  // Partial key (< 25% of expectedCount=70) must NOT scrape letters from MATEMATIK / CEVAP ANAHTARI
+  const partialWithProse =
+    'MATEMATİK CEVAP ANAHTARI\n1 A 2 B 3 C 4 D 5 A 6 B 7 C 8 D 9 A 10 B';
+  assert.equal(normalizeDetectedAnswersString(partialWithProse, 70, 4), 'ABCDABCDAB');
+
+  const headerWithRun = 'DENEME CEVAP ANAHTARI: ABCDABCD';
+  assert.equal(normalizeDetectedAnswersString(headerWithRun, 70, 4), 'ABCDABCD');
 });
 
-test('safeParseOmrApiResponse gracefully reports HTML 413/502 proxy errors without throwing', () => {
+test('formatAnswerKeyAsReadableText and parseFormattedAnswerKeyText round-trip cleanly', () => {
+  const formatted = formatAnswerKeyAsReadableText('ABCDABCDAB', {
+    bookletCode: 'A',
+    subjectName: 'Matematik',
+    perLine: 5,
+  });
+  assert.match(formatted, /\[A Kitapçığı · Matematik — 10 Soru\]/);
+  assert.match(formatted, /1-A\s+2-B\s+3-C\s+4-D\s+5-A/);
+  assert.equal(parseFormattedAnswerKeyText(formatted, 20, 4), 'ABCDABCDAB');
+
+  const sectioned = formatAnswerKeyAsReadableText('ABCDDCBA', {
+    subjectSlices: [
+      { name: 'Türkçe', count: 4 },
+      { name: 'Matematik', count: 4 },
+    ],
+  });
+  assert.match(sectioned, /Türkçe \(1-4\):/);
+  assert.match(sectioned, /Matematik \(5-8\):/);
+  assert.equal(parseFormattedAnswerKeyText(sectioned, 20, 4), 'ABCDDCBA');
+});
+
+test('safeParseOmrApiResponse gracefully reports HTML 413/502 errors and parses rawKeyText', () => {
   const html413 = safeParseOmrApiResponse(413, '<html><body>413 Request Entity Too Large</body></html>');
   assert.equal(html413.ok, false);
   assert.match(html413.error || '', /413/);
@@ -67,6 +98,7 @@ test('safeParseOmrApiResponse gracefully reports HTML 413/502 proxy errors witho
   const valid = safeParseOmrApiResponse(
     200,
     JSON.stringify({
+      rawKeyText: 'Matematik:\n1-A 2-B 3-C 4-D',
       answersString: 'ABCDABCDABCD',
       detectedCount: 12,
       bookletCode: 'A',
@@ -76,4 +108,5 @@ test('safeParseOmrApiResponse gracefully reports HTML 413/502 proxy errors witho
   assert.equal(valid.ok, true);
   assert.equal(valid.bookletCode, 'A');
   assert.equal(valid.bookletKeys.B, 'BCDABCDABCDA');
+  assert.equal(valid.rawKeyText, 'Matematik:\n1-A 2-B 3-C 4-D');
 });

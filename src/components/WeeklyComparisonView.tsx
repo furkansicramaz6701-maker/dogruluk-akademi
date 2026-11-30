@@ -33,6 +33,7 @@ import {
   PenaltyDivisor,
   PersistedExamRecord,
   PrizeExamDefinition,
+  ScheduledExamPlan,
   StudentRecord,
   WeeklyBulkFilterMode,
   WeeklyComparisonRow,
@@ -71,10 +72,12 @@ import {
   normalizeClassroomForGrade,
 } from '../utils/weeklyAnalysis';
 import { getLogoPreset } from '../data/logos';
+import { CohortPublisherBatchPanel } from './CohortPublisherBatchPanel';
 import { DriveUploadPayload } from './GoogleDrivePanel';
 import { DynamicAchievementBadge } from './DynamicAchievementBadge';
 import { FurkanDigitalSignature } from './FurkanDigitalSignature';
 import { InstitutionRankingsBoard } from './InstitutionRankingsBoard';
+import { ScheduledExamPlannerPanel } from './ScheduledExamPlannerPanel';
 
 const QUESTION_PRESETS: WeeklyQuestionPreset[] = [20, 40, 50, 60, 80, 90, 120];
 
@@ -107,6 +110,13 @@ interface WeeklyComparisonViewProps {
   onDeletePrizeExam?: (id: string) => void;
   onActivatePrizeExamForOmr?: (prizeExamId: string | null) => void;
   onOpenOmr?: () => void;
+  scheduledExams?: ScheduledExamPlan[];
+  onCreateScheduledExam?: (
+    plan: ScheduledExamPlan,
+    options?: { syncToCalendar?: boolean; syncToPrizeList?: boolean }
+  ) => void;
+  onDeleteScheduledExam?: (id: string) => void;
+  onOpenScheduledExamInOmr?: (plan: ScheduledExamPlan) => void;
 }
 
 export function WeeklyComparisonView({
@@ -138,6 +148,10 @@ export function WeeklyComparisonView({
   onDeletePrizeExam,
   onActivatePrizeExamForOmr,
   onOpenOmr,
+  scheduledExams = [],
+  onCreateScheduledExam,
+  onDeleteScheduledExam,
+  onOpenScheduledExamInOmr,
 }: WeeklyComparisonViewProps) {
   const [internalQuestionCount, setInternalQuestionCount] = useState<WeeklyQuestionPreset>(50);
   const questionCount = externalQuestionCount ?? internalQuestionCount;
@@ -737,6 +751,19 @@ export function WeeklyComparisonView({
 
           <button
             type="button"
+            data-testid="weekly-jump-cohort30-btn"
+            onClick={() => {
+              const el = document.querySelector('[data-testid="cohort-publisher-30-panel"]');
+              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className="btn-3d-secondary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+            <span>30 Kişilik Yayın Denemesi</span>
+          </button>
+
+          <button
+            type="button"
             disabled={busyExport}
             onClick={async () => {
               if (!driveConnected) {
@@ -758,6 +785,15 @@ export function WeeklyComparisonView({
           </button>
         </div>
       </section>
+
+      <CohortPublisherBatchPanel
+        activeInstitution={activeInstitution}
+        gradeProfile={gradeProfile}
+        penaltyDivisor={effectivePenaltyDivisor}
+        students={students}
+        cover={cover}
+        onToast={onToast}
+      />
 
       {/* Weekly Exam Setup & Question Count Presets (20 / 50 / ...) */}
       <section className="surface-card rounded-xl p-5 space-y-4">
@@ -1147,6 +1183,15 @@ export function WeeklyComparisonView({
           </section>
         </>
       )}
+
+      {/* İleri Tarihli Çoklu Sınıf Deneme Planlayıcı (Ödüllü / Kurum / TG / Haftalık) */}
+      <ScheduledExamPlannerPanel
+        activeInstitution={activeInstitution}
+        scheduledExams={scheduledExams}
+        onCreateScheduledExam={(plan, options) => onCreateScheduledExam?.(plan, options)}
+        onDeleteScheduledExam={(id) => onDeleteScheduledExam?.(id)}
+        onOpenScheduledExamInOmr={(plan) => onOpenScheduledExamInOmr?.(plan)}
+      />
 
       {/* Haftalık Kurum Sıra Başarısı, Kurum Sınıf Başarısı & Ödüllü Deneme Sıralamaları */}
       <InstitutionRankingsBoard

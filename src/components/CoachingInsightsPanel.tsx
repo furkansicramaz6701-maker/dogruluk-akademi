@@ -252,7 +252,7 @@ export function CoachingInsightsPanel({
               {hasLiveAnalysis
                 ? `${analysis.studentName || 'Öğrenci'} · ${
                     trendSummary.examCount <= 1
-                      ? '1. Deneme (İlk Kayıt)'
+                      ? (analysis.examTitle || 'Güncel Sınav Analizi')
                       : `${trendSummary.examCount} deneme geçmişi`
                   } ve ${prioritizedGaps.length} öncelikli konu açığı Gemini ile analiz edilir`
                 : 'Henüz deneme yapılmamış — Optik değerlendirme tamamlandığında kişisel çalışma odak alanları burada üretilir'}
@@ -328,7 +328,7 @@ export function CoachingInsightsPanel({
             <div className="surface-alt rounded-xl p-3.5 space-y-1">
               <div className="text-[11px] font-semibold" style={{ color: 'var(--text-secondary)' }}>
                 {trendSummary.examCount <= 1
-                  ? 'İlk Deneme Kaydı (1 Sınav)'
+                  ? 'Güncel Deneme Özeti (1 Sınav)'
                   : `Çoklu Deneme Net Trendi (${trendSummary.examCount} Sınav)`}
               </div>
               <div className="flex items-baseline gap-2">
@@ -357,7 +357,7 @@ export function CoachingInsightsPanel({
               </div>
               <div className="text-[11px] font-mono-num" style={{ color: 'var(--text-secondary)' }}>
                 {trendSummary.examCount <= 1
-                  ? `İlk Deneme Kaydı: ${(trendSummary.latestExam?.net ?? analysis.totalNet).toFixed(1)}n`
+                  ? `Güncel Sınav: ${(trendSummary.latestExam?.net ?? analysis.totalNet).toFixed(1)}n`
                   : `İlk: ${trendSummary.firstExam?.net.toFixed(1) ?? '0.0'}n → Son: ${trendSummary.latestExam?.net.toFixed(1) ?? '0.0'}n`}
               </div>
             </div>
