@@ -67,11 +67,14 @@ test('computeStudentCohortRanks computes exact academy and classroom rank with r
 
   assert.equal(result.academySize, 4);
   assert.equal(result.academyRank, 2);
+  assert.equal(result.gradeSize, 4);
+  assert.equal(result.gradeRank, 2);
+  assert.equal(result.gradePercentile, 50);
   assert.equal(result.classSize, 3);
   assert.equal(result.classRank, 2);
   assert.equal(result.academyAvgScore, 425);
   assert.equal(result.classAvgScore, 423.3);
-  assert.ok(result.percentile >= 70);
+  assert.equal(result.percentile, 50);
 });
 
 test('computeStudentCohortRanks places top performer at 1st in both academy and class', () => {
@@ -98,4 +101,58 @@ test('computeStudentCohortRanks places top performer at 1st in both academy and 
   assert.equal(top.academySize, 2);
   assert.equal(top.academyRank, 1);
   assert.equal(top.classRank, 1);
+  assert.equal(top.gradePercentile, 50);
+});
+
+test('computeStudentCohortRanks ranks Kurum Sırası across all grades while keeping Sınıf Sırası & Dilim grade-specific', () => {
+  const mixedPeers: PersistedExamRecord[] = [
+    makeRecord({
+      id: 'g8-top',
+      studentNumber8: '20268010',
+      studentName: 'Selin Aksoy',
+      classroom: '8-A',
+      gradeId: '8',
+      examTitle: 'Kurum Genel Deneme 1',
+      estimatedScore: 485,
+      totalNet: 86,
+    }),
+    makeRecord({
+      id: 'g3-mid',
+      studentNumber8: '20263011',
+      studentName: 'Emirhan Duman',
+      classroom: '3-A',
+      gradeId: '3',
+      examTitle: 'Kurum Genel Deneme 1',
+      estimatedScore: 410,
+      totalNet: 52,
+    }),
+    makeRecord({
+      id: 'g3-low',
+      studentNumber8: '20263012',
+      studentName: 'Ece Yıldız',
+      classroom: '3-B',
+      gradeId: '3',
+      examTitle: 'Kurum Genel Deneme 1',
+      estimatedScore: 360,
+      totalNet: 44,
+    }),
+  ];
+
+  const g3Top = computeStudentCohortRanks({
+    studentKey: '20263099',
+    studentScore: 450,
+    studentNet: 58,
+    classroom: '3-A',
+    gradeId: '3',
+    examTitle: 'Kurum Genel Deneme 1',
+    records: mixedPeers,
+  });
+
+  assert.equal(g3Top.academySize, 4);
+  assert.equal(g3Top.academyRank, 2); // Behind only 8-A student (485) across all institution participants
+  assert.equal(g3Top.gradeSize, 3); // Only 3rd graders
+  assert.equal(g3Top.gradeRank, 1); // 1st among 3rd graders
+  assert.equal(g3Top.classSize, 2); // 3-A has 2 students
+  assert.equal(g3Top.classRank, 1);
+  assert.equal(g3Top.gradePercentile, Number(((1 / 3) * 100).toFixed(1)));
 });

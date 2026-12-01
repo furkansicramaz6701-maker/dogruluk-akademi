@@ -207,7 +207,8 @@ export function buildWhatsAppParentVisualTemplate(params: {
     `*GENEL SONUÇ ÖZETİ*`,
     `• Doğru / Yanlış / Boş: *${analysis.totalCorrect}D* / *${analysis.totalWrong}Y* / *${analysis.totalBlank}B*`,
     `• Toplam Net: *${analysis.totalNet.toFixed(2)} Net* (${analysis.totalQuestions} soru)`,
-    `• Tahmini Puan: *${analysis.estimatedScore.toFixed(1)} / ${analysis.maxScore}* (%${overallSuccessPct} Başarı)`,
+    `• Puan: *${analysis.estimatedScore.toFixed(1)} / ${analysis.maxScore}* (%${overallSuccessPct} Başarı)`,
+    `• Kurum Sırası: *${analysis.academyRank}. / ${analysis.academySize} Katılımcı* · Sınıf Sırası (${classroomDisplay}): *${analysis.classRank}. / ${analysis.classSize}* · Dilim: *%${(analysis.gradePercentile ?? analysis.percentile).toFixed(1)}*`,
     `• Başarı Çubuğu: ${renderUnicodeProgressBar(overallSuccessPct)} %${overallSuccessPct}`
   );
 

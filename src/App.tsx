@@ -422,8 +422,7 @@ export default function App() {
       watermark: { ...DEFAULT_PDF_WATERMARK_CONFIG },
       signatureName: 'Furkan',
       signatureTitle: 'Kurucu & Eğitim Koordinatörü',
-      securityNotice:
-        'ÇOĞALTILAMAZ · İZİNSİZ KOPYALANAMAZ VE DAĞITILAMAZ · DOĞRULUK AKADEMİ',
+      securityNotice: 'Kurumsal Değerlendirme Raporu',
       examDate: initialOmrSession?.examDate || new Date().toLocaleDateString('tr-TR'),
       durationMinutes: initialProf.durationMinutes,
       questionCount: baseExamQuestions.length,
@@ -739,19 +738,24 @@ export default function App() {
           ) ?? students.find((s) => s.studentNumber8 === parsed.studentNumber8)
         : undefined;
 
-      if (matchedStudent) {
+      const hasQrOpticalPayload = Boolean(
+        parsed.studentAnswers || parsed.answerKey || parsed.bookletCode || parsed.examTitle
+      );
+
+      if (matchedStudent && !hasQrOpticalPayload) {
         handleSelectStudent(matchedStudent);
         return;
       }
 
-      const matchedDemo = parsed.isSampleDemo
-        ? DEFAULT_STUDENTS.find((d) => d.studentNumber8 === parsed.studentNumber8) ??
-          (parsed.studentName
-            ? DEFAULT_STUDENTS.find(
-                (d) => d.fullName.toLowerCase() === parsed.studentName!.toLowerCase()
-              )
-            : undefined)
-        : undefined;
+      const matchedDemo =
+        parsed.isSampleDemo && !hasQrOpticalPayload
+          ? DEFAULT_STUDENTS.find((d) => d.studentNumber8 === parsed.studentNumber8) ??
+            (parsed.studentName
+              ? DEFAULT_STUDENTS.find(
+                  (d) => d.fullName.toLowerCase() === parsed.studentName!.toLowerCase()
+                )
+              : undefined)
+          : undefined;
 
       if (matchedDemo) {
         handleLoadDemoStudent(matchedDemo);
@@ -765,19 +769,40 @@ export default function App() {
         return;
       }
 
-      if (parsed.gradeId) {
-        syncGradeForStudent(parsed.gradeId);
+      const resolvedGradeId = parsed.gradeId ?? matchedStudent?.gradeId;
+      if (resolvedGradeId) {
+        syncGradeForStudent(resolvedGradeId, { preserveAnswers: true });
       }
-      if (parsed.studentName) setStudentName(parsed.studentName);
-      if (parsed.studentNumber8) setStudentNumber(parsed.studentNumber8);
-      if (parsed.classroom) setClassroom(parsed.classroom);
-      if (matchedInst) {
-        setCover((prev) => ({
-          ...prev,
-          academyName: matchedInst.name,
-          institutionCode8: matchedInst.code8,
-        }));
+      if (parsed.studentName || matchedStudent?.fullName) {
+        setStudentName(parsed.studentName || matchedStudent!.fullName);
       }
+      if (parsed.studentNumber8 || matchedStudent?.studentNumber8) {
+        setStudentNumber(parsed.studentNumber8 || matchedStudent!.studentNumber8);
+      }
+      if (parsed.classroom || matchedStudent?.classroom) {
+        setClassroom(parsed.classroom || matchedStudent!.classroom);
+      }
+      if (parsed.penaltyDivisor !== undefined) {
+        setPenaltyDivisor(parsed.penaltyDivisor);
+      }
+      if (parsed.answerKey) {
+        setAnswerKeyRaw(parsed.answerKey);
+      }
+      if (parsed.studentAnswers) {
+        setStudentAnswersRaw(parsed.studentAnswers);
+        setRestoredSyntheticRecord(null);
+        setHasLiveAnalysis(true);
+        setEvalTick((t) => t + 1);
+      }
+      setCover((prev) => ({
+        ...prev,
+        ...(matchedInst
+          ? { academyName: matchedInst.name, institutionCode8: matchedInst.code8 }
+          : {}),
+        ...(parsed.bookletCode ? { bookletCode: parsed.bookletCode } : {}),
+        ...(parsed.examTitle ? { examTitle: parsed.examTitle } : {}),
+        isSampleDemo: Boolean(parsed.isSampleDemo),
+      }));
     } catch {
       // Ignore malformed deep-link query parameters
     }
@@ -935,9 +960,12 @@ export default function App() {
             historicalExams: studentHistoricalExams.length > 0 ? studentHistoricalExams : undefined,
             cohortSize: cohortRanks.academySize,
             classSize: cohortRanks.classSize,
+            gradeSize: cohortRanks.gradeSize,
             cohortAvgNet: cohortRanks.academyAvgNet,
             academyRank: cohortRanks.academyRank,
             classRank: cohortRanks.classRank,
+            gradeRank: cohortRanks.gradeRank,
+            gradePercentile: cohortRanks.gradePercentile,
             academyAvgScore: cohortRanks.academyAvgScore,
             classAvgScore: cohortRanks.classAvgScore,
             publisherName: activePublisherName,
@@ -946,7 +974,10 @@ export default function App() {
         : baseRes;
 
     if (!cover.isSampleDemo && cohortRanks.academySize >= 1) {
-      res.percentile = cohortRanks.percentile;
+      res.percentile = cohortRanks.gradePercentile;
+      res.gradePercentile = cohortRanks.gradePercentile;
+      res.gradeRank = cohortRanks.gradeRank;
+      res.gradeSize = cohortRanks.gradeSize;
     }
 
     if (aiCoachSummary) {

@@ -91,7 +91,11 @@ import {
   resolveTargetKeyBooklet,
   safeParseOmrApiResponse,
 } from '../utils/omrImagePrep';
-import { parseDigitalKarneQuery } from '../utils/digitalKarneQr';
+import QRCode from 'qrcode';
+import {
+  buildStudentDigitalKarneUrl,
+  parseDigitalKarneQuery,
+} from '../utils/digitalKarneQr';
 import {
   decodeTeacherAnalysisQrToken,
   DualQrScanResult,
@@ -1130,6 +1134,7 @@ export function OmrScannerView({
         const effectiveKey =
           qrPayload?.answerKey ||
           (targetBooklet && externalPublisherConfig.answerKeys[targetBooklet]) ||
+          externalPublisherConfig.answerKeys.A ||
           answerKeyRaw;
         const resolvedStuName = matchedStudentFromImage?.fullName || parsedQr?.studentName;
         const resolvedStuNo = matchedStudentFromImage?.studentNumber8 || qrStudentNo;
@@ -2593,8 +2598,8 @@ export function OmrScannerView({
                   }
                   className="mt-1 w-full rounded-lg px-3 py-2 text-sm surface-alt focus:outline-2"
                 >
-                  <option value={0}>Yanlış Doğruyu Götürmez (Net = Doğru · 3–5. Sınıf)</option>
-                  <option value={3}>3 Yanlış 1 Doğruyu Götürür (3–8. Sınıf / LGS)</option>
+                  <option value={0}>Yanlış Doğruyu Götürmez (Net = Doğru · 3–7. Sınıf)</option>
+                  <option value={3}>3 Yanlış 1 Doğruyu Götürür (8. Sınıf LGS)</option>
                   <option value={4}>4 Yanlış 1 Doğruyu Götürür (Lise / TYT / AYT)</option>
                 </select>
               </label>
@@ -3322,6 +3327,27 @@ export function OmrScannerView({
                     onClick={async () => {
                       setInstantQrPdfBusy('parent');
                       try {
+                        const qDetails = analysis.questionDetails ?? [];
+                        const encodedStu = qDetails.map((q) => q.studentAnswer || '-').join('') || studentAnswersRaw;
+                        const encodedKey = qDetails.map((q) => q.correctAnswer || '-').join('') || answerKeyRaw;
+                        const digitalUrl = buildStudentDigitalKarneUrl({
+                          institutionCode8,
+                          gradeId: gradeProfile.id,
+                          studentNumber: analysis.studentNumber,
+                          studentName: analysis.studentName,
+                          classroom: analysis.classroom,
+                          isSampleDemo: false,
+                          studentAnswers: encodedStu,
+                          answerKey: encodedKey,
+                          bookletCode: cover.bookletCode,
+                          examTitle: cover.examTitle,
+                          penaltyDivisor: analysis.penaltyDivisor,
+                        });
+                        const qrCodeDataUrl = await QRCode.toDataURL(digitalUrl, {
+                          width: 240,
+                          margin: 1,
+                          errorCorrectionLevel: digitalUrl.length > 180 ? 'L' : 'M',
+                        }).catch(() => undefined);
                         const { bytes, report } = await generateParentInformationReportPdf({
                           analysis,
                           cover: { ...cover, isSampleDemo: false },
@@ -3329,6 +3355,8 @@ export function OmrScannerView({
                           hasLiveAnalysis: true,
                           institutionName,
                           institutionCode8,
+                          qrCodeDataUrl,
+                          digitalKarneUrl: digitalUrl,
                         });
                         triggerDownload(uint8ArrayToPdfBlob(bytes), report.safeFilename);
                       } finally {
@@ -3347,10 +3375,32 @@ export function OmrScannerView({
                     onClick={async () => {
                       setInstantQrPdfBusy('karne');
                       try {
+                        const qDetails = analysis.questionDetails ?? [];
+                        const encodedStu = qDetails.map((q) => q.studentAnswer || '-').join('') || studentAnswersRaw;
+                        const encodedKey = qDetails.map((q) => q.correctAnswer || '-').join('') || answerKeyRaw;
+                        const digitalUrl = buildStudentDigitalKarneUrl({
+                          institutionCode8,
+                          gradeId: gradeProfile.id,
+                          studentNumber: analysis.studentNumber,
+                          studentName: analysis.studentName,
+                          classroom: analysis.classroom,
+                          isSampleDemo: false,
+                          studentAnswers: encodedStu,
+                          answerKey: encodedKey,
+                          bookletCode: cover.bookletCode,
+                          examTitle: cover.examTitle,
+                          penaltyDivisor: analysis.penaltyDivisor,
+                        });
+                        const qrCodeDataUrl = await QRCode.toDataURL(digitalUrl, {
+                          width: 240,
+                          margin: 1,
+                          errorCorrectionLevel: digitalUrl.length > 180 ? 'L' : 'M',
+                        }).catch(() => undefined);
                         const bytes = await generateStudentReportCardPdf(
                           analysis,
                           { ...cover, isSampleDemo: false },
-                          gradeProfile
+                          gradeProfile,
+                          { qrCodeDataUrl, digitalKarneUrl: digitalUrl }
                         );
                         const slug = normalizeTurkishSlug(analysis.studentName || 'ogrenci');
                         triggerDownload(

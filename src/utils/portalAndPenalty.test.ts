@@ -16,7 +16,12 @@ import { calculateNetAndScore, computeWeeklyComparison } from './weeklyAnalysis'
 import { searchWorkspaceEntities } from './globalSearch';
 import { StudentRecord } from '../types/academy';
 
-test('3-5th grade zero penalty (0) yields Net = Correct without division by zero', () => {
+test('3-7th grade profiles default to zero penalty (0) and 8th grade (LGS) defaults to 3Y=1D without division by zero', () => {
+  for (const gradeId of ['3', '4', '5', '6', '7'] as const) {
+    assert.equal(getGradeProfile(gradeId).penaltyDivisor, 0);
+  }
+  assert.equal(getGradeProfile('8').penaltyDivisor, 3);
+
   const g3 = getGradeProfile('3');
   const g4 = getGradeProfile('4');
   const g5 = getGradeProfile('5');

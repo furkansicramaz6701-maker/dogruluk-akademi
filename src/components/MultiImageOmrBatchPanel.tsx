@@ -53,8 +53,12 @@ import {
   generateStudentReportCardPdf,
   triggerDownload,
 } from '../utils/pdfAndZip';
+import QRCode from 'qrcode';
 import { extractBothQrCodesFromImageFile } from '../utils/qrKeyIntegration';
-import { parseDigitalKarneQuery } from '../utils/digitalKarneQr';
+import {
+  buildStudentDigitalKarneUrl,
+  parseDigitalKarneQuery,
+} from '../utils/digitalKarneQr';
 
 interface MultiImageOmrBatchPanelProps {
   institutionId: string;
@@ -408,9 +412,35 @@ export function MultiImageOmrBatchPanel({
     }
   };
 
+  const buildEntryQr = async (entry: MultiOmrEvaluatedEntry) => {
+    const qDetails = entry.analysis.questionDetails ?? [];
+    const encodedStu = qDetails.map((q) => q.studentAnswer || '-').join('');
+    const encodedKey = qDetails.map((q) => q.correctAnswer || '-').join('');
+    const digitalUrl = buildStudentDigitalKarneUrl({
+      institutionCode8,
+      gradeId: entry.analysis.gradeId || gradeProfile.id,
+      studentNumber: entry.studentNumber8,
+      studentName: entry.studentName,
+      classroom: entry.classroom,
+      isSampleDemo: false,
+      studentAnswers: encodedStu,
+      answerKey: encodedKey,
+      bookletCode: entry.bookletCode,
+      examTitle: examTitle || cover.examTitle,
+      penaltyDivisor: entry.analysis.penaltyDivisor ?? penaltyDivisor,
+    });
+    const qrCodeDataUrl = await QRCode.toDataURL(digitalUrl, {
+      width: 240,
+      margin: 1,
+      errorCorrectionLevel: digitalUrl.length > 180 ? 'L' : 'M',
+    }).catch(() => undefined);
+    return { digitalUrl, qrCodeDataUrl };
+  };
+
   const handleDownloadSingleParentPdf = async (entry: MultiOmrEvaluatedEntry) => {
     setExportingKey(`parent-${entry.itemId}`);
     try {
+      const { digitalUrl, qrCodeDataUrl } = await buildEntryQr(entry);
       const { bytes, report } = await generateParentInformationReportPdf({
         analysis: entry.analysis,
         cover: {
@@ -424,6 +454,8 @@ export function MultiImageOmrBatchPanel({
         hasLiveAnalysis: true,
         institutionName,
         institutionCode8,
+        qrCodeDataUrl,
+        digitalKarneUrl: digitalUrl,
       });
       triggerDownload(uint8ArrayToPdfBlob(bytes), report.safeFilename);
     } finally {
@@ -434,6 +466,7 @@ export function MultiImageOmrBatchPanel({
   const handleDownloadSingleKarnePdf = async (entry: MultiOmrEvaluatedEntry) => {
     setExportingKey(`karne-${entry.itemId}`);
     try {
+      const { digitalUrl, qrCodeDataUrl } = await buildEntryQr(entry);
       const bytes = await generateStudentReportCardPdf(
         entry.analysis,
         {
@@ -443,7 +476,8 @@ export function MultiImageOmrBatchPanel({
           examDate: examDate || cover.examDate,
           isSampleDemo: false,
         },
-        gradeProfile
+        gradeProfile,
+        { qrCodeDataUrl, digitalKarneUrl: digitalUrl }
       );
       const slug = normalizeTurkishSlug(entry.studentName || 'ogrenci');
       triggerDownload(uint8ArrayToPdfBlob(bytes), `Karne-${slug}-${entry.studentNumber8}.pdf`);
@@ -493,10 +527,12 @@ export function MultiImageOmrBatchPanel({
           examDate: examDate || cover.examDate,
           isSampleDemo: false,
         };
+        const { digitalUrl, qrCodeDataUrl } = await buildEntryQr(entry);
         const karneBytes = await generateStudentReportCardPdf(
           entry.analysis,
           entryCover,
-          gradeProfile
+          gradeProfile,
+          { qrCodeDataUrl, digitalKarneUrl: digitalUrl }
         );
         const { bytes, report } = await generateParentInformationReportPdf({
           analysis: entry.analysis,
@@ -505,6 +541,8 @@ export function MultiImageOmrBatchPanel({
           hasLiveAnalysis: true,
           institutionName,
           institutionCode8,
+          qrCodeDataUrl,
+          digitalKarneUrl: digitalUrl,
         });
         const prefix = String(entry.rankedRow.rank).padStart(2, '0');
         const stuSlug = normalizeTurkishSlug(entry.studentName || `ogrenci-${i + 1}`);

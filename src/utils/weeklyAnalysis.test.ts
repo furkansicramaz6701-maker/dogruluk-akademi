@@ -40,9 +40,14 @@ test('grade-appropriate subtitle excludes TYT/AYT for elementary and middle grad
   assert.equal(sanitizeExamLabelForGrade('TYT Deneme', tyt), 'TYT Deneme');
 });
 
-test('weekly 20 and 50 question calculations use exact 3Y=1D vs 4Y=1D penalty rules', () => {
-  const g5 = getGradeProfile('5'); // 3Y = 1D
-  const res20 = calculateNetAndScore(17, 3, 20, g5);
+test('weekly 20 and 50 question calculations use exact 0 (3-7. Sınıf) vs 3Y=1D (8. Sınıf LGS) vs 4Y=1D penalty rules', () => {
+  const g5 = getGradeProfile('5'); // Yanlış doğruyu götürmez (penaltyDivisor: 0)
+  const res20NoPenalty = calculateNetAndScore(17, 3, 20, g5);
+  assert.equal(res20NoPenalty.net, 17);
+  assert.equal(res20NoPenalty.successPct, 85);
+
+  const g8 = getGradeProfile('8'); // 8. Sınıf LGS: 3Y = 1D
+  const res20 = calculateNetAndScore(17, 3, 20, g8);
   assert.equal(res20.net, 16);
   assert.equal(res20.successPct, 80);
 

@@ -279,13 +279,21 @@ export function evaluateMultiImageOmrBatch(params: {
       (bucket.nets.reduce((s, v) => s + v, 0) / Math.max(1, classSize)).toFixed(2)
     );
 
-    const percentile =
-      academySize <= 1
-        ? entry.baseAnalysis.percentile
+    const sameGradeEntries = rawEvaluations.filter(
+      (e) => e.baseAnalysis.gradeId === entry.baseAnalysis.gradeId
+    );
+    const gradeSize = Math.max(1, sameGradeEntries.length);
+    const gradeRank = Math.max(
+      1,
+      sameGradeEntries.findIndex((e) => e.item.id === entry.item.id) + 1
+    );
+    const gradePercentile =
+      gradeSize <= 1
+        ? entry.baseAnalysis.gradePercentile ?? entry.baseAnalysis.percentile
         : Number(
             Math.max(
-              1,
-              Math.min(99.5, ((academySize - academyRank + 1) / academySize) * 100)
+              0.5,
+              Math.min(99.5, (gradeRank / gradeSize) * 100)
             ).toFixed(1)
           );
 
@@ -300,10 +308,13 @@ export function evaluateMultiImageOmrBatch(params: {
       academyRank,
       academySize,
       academyAvgScore,
+      gradeRank,
+      gradeSize,
+      gradePercentile,
       classRank,
       classSize,
       classAvgScore,
-      percentile,
+      percentile: gradePercentile,
       publisherName,
       subjectMetrics: enrichedSubjectMetrics,
       historicalTrend: entry.baseAnalysis.historicalTrend.map((pt, pIdx, arr) =>

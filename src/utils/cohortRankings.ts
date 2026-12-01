@@ -16,6 +16,11 @@ export interface CohortPositionResult {
   academySize: number;
   academyAvgScore: number;
   academyAvgNet: number;
+  gradeRank: number;
+  gradeSize: number;
+  gradeAvgScore: number;
+  gradeAvgNet: number;
+  gradePercentile: number;
   classRank: number;
   classSize: number;
   classAvgScore: number;
@@ -45,8 +50,8 @@ function buildRecordStudentKey(rec: PersistedExamRecord): string {
 }
 
 /**
- * Computes real academy-wide & classroom-wide rankings and averages
- * for a student using active exam peer records.
+ * Computes institution-wide (all grades), grade-level, and classroom rankings
+ * and grade-calibrated percentiles for a student using active exam peer records.
  */
 export function computeStudentCohortRanks(
   input: CohortPositionInput
@@ -62,37 +67,44 @@ export function computeStudentCohortRanks(
       academySize: 1,
       academyAvgScore: safeScore,
       academyAvgNet: safeNet,
+      gradeRank: 1,
+      gradeSize: 1,
+      gradeAvgScore: safeScore,
+      gradeAvgNet: safeNet,
+      gradePercentile: 2.5,
       classRank: 1,
       classSize: 1,
       classAvgScore: safeScore,
       classAvgNet: safeNet,
-      percentile: 95,
+      percentile: 2.5,
     };
   }
 
-  const sameGrade = input.records.filter((r) => r.gradeId === input.gradeId);
-  const sameExamRecords =
+  // Kurum sırası: sınıf/düzey farketmeksizin kurumdaki tüm sınava girenler (varsa aynı sınav başlığı, yoksa tüm kurum kayıtları)
+  const sameExamAllGrades =
     targetTitleKey.length > 0
-      ? sameGrade.filter((r) => normalizeExamTitleKey(r.examTitle) === targetTitleKey)
+      ? input.records.filter((r) => normalizeExamTitleKey(r.examTitle) === targetTitleKey)
       : [];
 
-  const poolRecords = sameExamRecords.length > 0 ? sameExamRecords : sameGrade;
+  const academyPool = sameExamAllGrades.length > 0 ? sameExamAllGrades : input.records;
 
   interface PeerEntry {
     key: string;
     score: number;
     net: number;
+    gradeId: GradeLevelId;
     classKey: string;
     isCurrent: boolean;
   }
 
   const peerMap = new Map<string, PeerEntry>();
-  poolRecords.forEach((rec) => {
+  academyPool.forEach((rec) => {
     const key = buildRecordStudentKey(rec);
     peerMap.set(key, {
       key,
       score: Number((rec.estimatedScore || 0).toFixed(1)),
       net: Number((rec.totalNet || 0).toFixed(2)),
+      gradeId: rec.gradeId,
       classKey: normalizeClassroomKey(rec.classroom),
       isCurrent: false,
     });
@@ -105,6 +117,7 @@ export function computeStudentCohortRanks(
     key: activeKey,
     score: safeScore,
     net: safeNet,
+    gradeId: input.gradeId,
     classKey: targetClassKey,
     isCurrent: true,
   });
@@ -127,9 +140,23 @@ export function computeStudentCohortRanks(
     (sortedAll.reduce((acc, p) => acc + p.net, 0) / academySize).toFixed(2)
   );
 
+  // Sınıf düzeyi sırası (örn: tüm 3. sınıflar veya 8. sınıflar)
+  const sameGradePeers = sortedAll.filter((p) => p.gradeId === input.gradeId || p.isCurrent);
+  const gradeSize = Math.max(1, sameGradePeers.length);
+  const gradeIdx = sameGradePeers.findIndex((p) => p.isCurrent);
+  const gradeRank = gradeIdx >= 0 ? gradeIdx + 1 : 1;
+
+  const gradeAvgScore = Number(
+    (sameGradePeers.reduce((acc, p) => acc + p.score, 0) / gradeSize).toFixed(1)
+  );
+  const gradeAvgNet = Number(
+    (sameGradePeers.reduce((acc, p) => acc + p.net, 0) / gradeSize).toFixed(2)
+  );
+
+  // Şube sırası (örn: 3-A)
   const sameClassPeers = targetClassKey
-    ? sortedAll.filter((p) => p.classKey === targetClassKey || p.isCurrent)
-    : sortedAll;
+    ? sameGradePeers.filter((p) => p.classKey === targetClassKey || p.isCurrent)
+    : sameGradePeers;
   const classSize = Math.max(1, sameClassPeers.length);
   const classIdx = sameClassPeers.findIndex((p) => p.isCurrent);
   const classRank = classIdx >= 0 ? classIdx + 1 : 1;
@@ -141,25 +168,30 @@ export function computeStudentCohortRanks(
     (sameClassPeers.reduce((acc, p) => acc + p.net, 0) / classSize).toFixed(2)
   );
 
-  const percentile =
-    academySize <= 1
-      ? Number(Math.min(99, Math.max(10, (safeScore / 500) * 100)).toFixed(1))
-      : Number(
-          Math.max(
-            1,
-            Math.min(99.5, ((academySize - academyRank + 1) / academySize) * 100)
-          ).toFixed(1)
-        );
+  // Yüzdelik dilim: sınıfına göre hesaplanır (Top-% mantığı: 1. sıra -> en iyi yüzdelik; tek kişi varsa puan bazlı tahmini yüzdelik)
+  const rawGradeTopPct =
+    gradeSize > 1
+      ? Math.max(0.5, Math.min(99.5, (gradeRank / gradeSize) * 100))
+      : classSize > 1
+        ? Math.max(0.5, Math.min(99.5, (classRank / classSize) * 100))
+        : Math.max(1, Math.min(99, 100 - ((Math.max(0, safeScore - 100) / 400) * 95)));
+
+  const gradePercentile = Number(rawGradeTopPct.toFixed(1));
 
   return {
     academyRank,
     academySize,
     academyAvgScore,
     academyAvgNet,
+    gradeRank,
+    gradeSize,
+    gradeAvgScore,
+    gradeAvgNet,
+    gradePercentile,
     classRank,
     classSize,
     classAvgScore,
     classAvgNet,
-    percentile,
+    percentile: gradePercentile,
   };
 }

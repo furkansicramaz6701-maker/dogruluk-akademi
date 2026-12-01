@@ -547,8 +547,8 @@ export function DashboardView({
               <div className="text-xs">
                 <span className="font-bold">Doğru-Yanlış Götürme Kuralı:</span>{' '}
                 <span style={{ color: 'var(--text-secondary)' }}>
-                  {gradeProfile.id === '3' || gradeProfile.id === '4' || gradeProfile.id === '5'
-                    ? '3–5. sınıf denemelerinde götürmesiz veya 3Y=1D olarak ayarlayabilirsiniz'
+                  {['3', '4', '5', '6', '7'].includes(gradeProfile.id)
+                    ? '3–7. sınıf denemelerinde götürmesiz (Net = Doğru) uygulanır; isterseniz 3Y=1D seçebilirsiniz'
                     : formatPenaltyRuleLabel(penaltyDivisor)}
                 </span>
               </div>

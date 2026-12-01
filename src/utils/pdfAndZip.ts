@@ -11,6 +11,7 @@ import {
   ExamAnalysisResult,
   ExamQuestion,
   ExamSourceMode,
+  GradeLevelId,
   GradeProfile,
   Institution,
   LogoPreset,
@@ -226,23 +227,9 @@ function draw3DFurkanSignature(
   x: number,
   y: number,
   primaryColor = '#0f2747',
-  goldColor = '#f59e0b'
+  goldColor = '#f59e0b',
+  scale = 0.56
 ) {
-  // 3D Institutional Verification Seal Ring behind signature
-  ctx.save();
-  ctx.translate(x + 148, y + 48);
-  ctx.strokeStyle = goldColor;
-  ctx.globalAlpha = 0.28;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 82, 31, -0.1, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
-  ctx.arc(0, 0, 36, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
   const drawStrokes = (
     ox: number,
     oy: number,
@@ -250,14 +237,14 @@ function draw3DFurkanSignature(
     width: number
   ) => {
     ctx.save();
-    ctx.translate(x + ox, y + oy);
-    ctx.scale(0.92, 0.92);
+    ctx.translate(x + ox * scale, y + oy * scale);
+    ctx.scale(0.92 * scale, 0.92 * scale);
     ctx.strokeStyle = strokeStyle;
     ctx.lineWidth = width;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Ornate Calligraphic Capital F
+    // Calligraphic Capital F
     ctx.beginPath();
     ctx.moveTo(18, 32);
     ctx.bezierCurveTo(30, 8, 70, 4, 96, 14);
@@ -266,7 +253,7 @@ function draw3DFurkanSignature(
     ctx.bezierCurveTo(18, 89, 10, 86, 15, 76);
     ctx.stroke();
 
-    // Sweeping cursive -urkan with tall calligraphic k-loop & flourish tail
+    // Sweeping cursive -urkan with flourish tail
     ctx.beginPath();
     ctx.moveTo(22, 48);
     ctx.bezierCurveTo(40, 42, 56, 41, 66, 44);
@@ -286,8 +273,8 @@ function draw3DFurkanSignature(
     ctx.bezierCurveTo(221, 57, 238, 46, 260, 40);
     ctx.stroke();
 
-    // Double calligraphic underline flourish
-    ctx.lineWidth = Math.max(1.8, width * 0.62);
+    // Underline flourish
+    ctx.lineWidth = Math.max(1.8, width * 0.58);
     ctx.beginPath();
     ctx.moveTo(18, 89);
     ctx.bezierCurveTo(78, 68, 182, 65, 256, 76);
@@ -296,38 +283,119 @@ function draw3DFurkanSignature(
     ctx.restore();
   };
 
-  const inkGrad = ctx.createLinearGradient(x, y, x + 240, y + 60);
+  const inkGrad = ctx.createLinearGradient(x, y, x + 240 * scale, y + 60 * scale);
   inkGrad.addColorStop(0, primaryColor);
   inkGrad.addColorStop(0.55, primaryColor === '#ffffff' ? '#e0f2fe' : '#1d4ed8');
   inkGrad.addColorStop(1, primaryColor);
 
-  const goldGrad = ctx.createLinearGradient(x, y, x + 240, y + 60);
+  const goldGrad = ctx.createLinearGradient(x, y, x + 240 * scale, y + 60 * scale);
   goldGrad.addColorStop(0, '#d97706');
   goldGrad.addColorStop(0.5, '#fde047');
   goldGrad.addColorStop(1, goldColor);
 
-  // Multi-depth 3D Volumetric Drop Shadow + 24K Gold Bevel + Calligraphic Fountain Ink
-  drawStrokes(5.2, 6.2, 'rgba(15, 23, 42, 0.16)', 6.8);
-  drawStrokes(3.0, 3.8, 'rgba(15, 23, 42, 0.28)', 5.6);
-  drawStrokes(1.6, 1.9, goldGrad, 4.8);
-  drawStrokes(0, 0, inkGrad, 3.8);
+  drawStrokes(4.0, 4.8, 'rgba(15, 23, 42, 0.14)', 6.0);
+  drawStrokes(1.4, 1.6, goldGrad, 4.4);
+  drawStrokes(0, 0, inkGrad, 3.6);
+}
 
-  // Quill star spark accent at tip
-  ctx.save();
-  ctx.translate(x + 239, y + 36);
-  ctx.fillStyle = goldColor;
-  ctx.beginPath();
-  ctx.moveTo(0, -7);
-  ctx.lineTo(2, -2);
-  ctx.lineTo(7, 0);
-  ctx.lineTo(2, 2);
-  ctx.lineTo(0, 7);
-  ctx.lineTo(-2, 2);
-  ctx.lineTo(-7, 0);
-  ctx.lineTo(-2, -2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+interface KarneGradeTheme {
+  headerStart: string;
+  headerMid: string;
+  headerEnd: string;
+  borderColor: string;
+  accentColor: string;
+  softBg: string;
+  goldStripe: string;
+  tierBadgeText: string;
+  isLgs: boolean;
+}
+
+function resolveKarneGradeTheme(gradeId: GradeLevelId): KarneGradeTheme {
+  if (gradeId === '7' || gradeId === '8') {
+    return {
+      headerStart: '#0f172a',
+      headerMid: '#1e3a8a',
+      headerEnd: '#991b1b',
+      borderColor: '#991b1b',
+      accentColor: '#b91c1c',
+      softBg: '#fef2f2',
+      goldStripe: '#f59e0b',
+      tierBadgeText:
+        gradeId === '8'
+          ? 'LGS STANDARTLARINA UYGUN KARNE (3 YANLIŞ 1 DOĞRUYU GÖTÜRÜR)'
+          : '7. SINIF LGS HAZIRLIK KARNE STANDARDI',
+      isLgs: true,
+    };
+  }
+  if (gradeId === '3' || gradeId === '4') {
+    return {
+      headerStart: '#0f172a',
+      headerMid: '#0369a1',
+      headerEnd: '#0d9488',
+      borderColor: '#0284c7',
+      accentColor: '#0369a1',
+      softBg: '#f0f9ff',
+      goldStripe: '#f59e0b',
+      tierBadgeText: `${gradeId}. SINIF İLKOKUL GELİŞİM KARNESİ`,
+      isLgs: false,
+    };
+  }
+  if (gradeId === '5' || gradeId === '6') {
+    return {
+      headerStart: '#0f172a',
+      headerMid: '#4338ca',
+      headerEnd: '#0f766e',
+      borderColor: '#4338ca',
+      accentColor: '#4338ca',
+      softBg: '#eef2ff',
+      goldStripe: '#f59e0b',
+      tierBadgeText: `${gradeId}. SINIF ORTAOKUL SÜREÇ KARNESİ`,
+      isLgs: false,
+    };
+  }
+  return {
+    headerStart: '#0f172a',
+    headerMid: '#1e3a8a',
+    headerEnd: '#334155',
+    borderColor: '#1e3a8a',
+    accentColor: '#1d4ed8',
+    softBg: '#eff6ff',
+    goldStripe: '#f59e0b',
+    tierBadgeText: 'LİSE / YKS AKADEMİK DEĞERLENDİRME KARNESİ',
+    isLgs: false,
+  };
+}
+
+function computeLgsSectionBreakdown(
+  subjects: Array<{ subject: string; total: number; correct: number; wrong: number; blank: number; net: number }>
+): {
+  sozel: { total: number; correct: number; wrong: number; blank: number; net: number };
+  sayisal: { total: number; correct: number; wrong: number; blank: number; net: number };
+  hasBoth: boolean;
+} {
+  const sozel = { total: 0, correct: 0, wrong: 0, blank: 0, net: 0 };
+  const sayisal = { total: 0, correct: 0, wrong: 0, blank: 0, net: 0 };
+  subjects.forEach((s) => {
+    const low = s.subject.toLocaleLowerCase('tr-TR');
+    const target = /mat|fen|fiz|kim|biy/.test(low) ? sayisal : sozel;
+    target.total += s.total;
+    target.correct += s.correct;
+    target.wrong += s.wrong;
+    target.blank += s.blank;
+    target.net = Number((target.net + s.net).toFixed(2));
+  });
+  return {
+    sozel,
+    sayisal,
+    hasBoth: sozel.total > 0 && sayisal.total > 0,
+  };
+}
+
+function formatCompactSignatureName(rawName?: string): string {
+  const clean = (rawName || 'Furkan').trim();
+  if (!clean) return 'Furkan';
+  const firstWord = clean.split(/\s+/)[0];
+  return firstWord.length > 16 ? firstWord.slice(0, 16) : firstWord;
 }
 
 function drawTop3MedalCanvas(
@@ -2164,9 +2232,7 @@ export function drawOpticalFormCanvas(
   ctx.font = '800 15px "DM Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(
-    opts.cover.isSampleDemo
-      ? `${instName.toUpperCase()} · KURUM KODU: ${instCode} · ${opts.cover.signatureName.toUpperCase()} İMZALI · ÇOĞALTILAMAZ · ÖRNEKTİR`
-      : `${instName.toUpperCase()} · KURUM KODU: ${instCode} · ${opts.cover.signatureName.toUpperCase()} İMZALI · ÇOĞALTILAMAZ`,
+    `${instName.toUpperCase()} · ${opts.cover.examTitle.toUpperCase()}`,
     A4_W / 2,
     A4_H - 54
   );
@@ -2381,9 +2447,9 @@ export function buildStandaloneHtmlReport(
     <p><strong>Kurum Kodu:</strong> ${cover.institutionCode8 || '48291045'} · <strong>Öğrenci:</strong> ${analysis.studentName} (${analysis.studentNumber}) · <strong>Sınıf:</strong> ${analysis.classroom} · <strong>Sınav:</strong> ${analysis.examTitle}</p>
     <div class="kpis">
       <div class="kpi"><small>Toplam Net</small><strong>${analysis.totalNet} / ${analysis.totalQuestions}</strong></div>
-      <div class="kpi"><small>Tahmini Puan</small><strong>${analysis.estimatedScore}</strong></div>
-      <div class="kpi"><small>Kurum Sıralaması</small><strong>${analysis.academyRank} / ${analysis.academySize}</strong></div>
-      <div class="kpi"><small>Yüzdelik Dilim</small><strong>%${(100 - analysis.percentile).toFixed(1)}</strong></div>
+      <div class="kpi"><small>Puan</small><strong>${analysis.estimatedScore}</strong></div>
+      <div class="kpi"><small>Kurum Sırası</small><strong>${analysis.academyRank} / ${analysis.academySize} Katılımcı</strong></div>
+      <div class="kpi"><small>Sınıf Sırası &amp; Dilim</small><strong>${analysis.classRank} / ${analysis.classSize} · %${(analysis.gradePercentile ?? analysis.percentile).toFixed(1)}</strong></div>
     </div>
 
     <h2>1 & 2. Ders ve Sınıf Karşılaştırmalı Başarı Karnesi</h2>
@@ -2398,12 +2464,12 @@ export function buildStandaloneHtmlReport(
       <tbody>${topicRows}</tbody>
     </table>
 
-    <h2>4. AI Eğitim Koçu & Strateji Özeti</h2>
-    <p>${analysis.aiCoachSummary ?? `Doğru: ${analysis.totalCorrect}, Yanlış: ${analysis.totalWrong}, Boş: ${analysis.totalBlank}. Son denemedeki net artışı devam ettiğinde tahmini puan projeksiyonu: ${analysis.projectedScore}.`}</p>
+    <h2>4. Akademik Değerlendirme &amp; Çalışma Özeti</h2>
+    <p>${analysis.aiCoachSummary ?? `Doğru: ${analysis.totalCorrect}, Yanlış: ${analysis.totalWrong}, Boş: ${analysis.totalBlank}. Toplam Net: ${analysis.totalNet}, Puan: ${analysis.estimatedScore}.`}</p>
 
     <div class="footer">
-      <span><strong>Onay:</strong> ${cover.signatureName} (${cover.signatureTitle})</span>
-      <span>${cover.isSampleDemo ? `${cover.securityNotice} · ÖRNEKTİR` : cover.securityNotice}</span>
+      <span><strong>${cover.academyName}</strong> · ${analysis.examTitle}${analysis.publisherName ? ` · ${analysis.publisherName}` : ''}</span>
+      <span>${cover.signatureName.split(/\s+/)[0] || 'Furkan'}</span>
     </div>
   </div>
 </body>
@@ -2462,8 +2528,8 @@ export function buildStandalonePrototypeHtml(
       <div class="grid4">
         <div class="card"><small>Öğrenci (${analysis.studentNumber})</small><div style="font-size:20px;font-weight:700">${analysis.studentName}</div></div>
         <div class="card"><small>Toplam Net</small><div style="font-size:24px;font-weight:800">${analysis.totalNet}</div></div>
-        <div class="card"><small>Tahmini Puan</small><div style="font-size:24px;font-weight:800">${analysis.estimatedScore}</div></div>
-        <div class="card"><small>Akademi Sırası</small><div style="font-size:24px;font-weight:800">${analysis.academyRank} / ${analysis.academySize}</div></div>
+        <div class="card"><small>Puan</small><div style="font-size:24px;font-weight:800">${analysis.estimatedScore}</div></div>
+        <div class="card"><small>Kurum Sırası</small><div style="font-size:24px;font-weight:800">${analysis.academyRank} / ${analysis.academySize}</div></div>
       </div>
       <div class="card">
         <h3>Ders Bazlı Net ve Karşılaştırma</h3>
@@ -2663,14 +2729,14 @@ export async function generateStudentReportCardPdfWithPreview(
   // Always resolve exact grade profile from analysis.gradeId so 5. Sınıf never displays TYT
   const effectiveProfile = getGradeProfile(analysis.gradeId ?? gradeProfile.id);
   const preset = getLogoPreset(cover.logoStyleId);
-  const instCode = cover.institutionCode8 || '48291045';
-  const showSampleStamp = Boolean(cover.isSampleDemo);
+  const gradeTheme = resolveKarneGradeTheme(effectiveProfile.id);
+  const shortSig = formatCompactSignatureName(cover.signatureName);
   const penaltyText =
     analysis.penaltyDivisor === 0
-      ? 'Yanlış Doğruyu Götürmez (Net = Doğru)'
+      ? 'Yanlış Doğruyu Götürmez'
       : `${analysis.penaltyDivisor} Yanlış 1 Doğruyu Götürür`;
 
-  // ---------- SAYFA 1: RENKLİ 3D KARNE, DERS NET TABLOSU, GRAFİK VE HATA ANALİZİ ----------
+  // ---------- SAYFA 1: SINIF DÜZEYİNE ÖZEL RENKLİ KARNE, DERS NET TABLOSU & GRAFİK ----------
   const c1 = document.createElement('canvas');
   c1.width = A4_W;
   c1.height = A4_H;
@@ -2680,18 +2746,18 @@ export async function generateStudentReportCardPdfWithPreview(
   ctx1.fillRect(0, 0, A4_W, A4_H);
   ctx1.fillStyle = '#ffffff';
   ctx1.fillRect(24, 24, A4_W - 48, A4_H - 48);
-  ctx1.strokeStyle = '#1e3a8a';
+  ctx1.strokeStyle = gradeTheme.borderColor;
   ctx1.lineWidth = 4;
   ctx1.strokeRect(34, 34, A4_W - 68, A4_H - 68);
 
-  // Vibrant Multi-Stop Header Band
+  // Grade-Differentiated Header Band
   const hGrad1 = ctx1.createLinearGradient(34, 34, A4_W - 34, 178);
-  hGrad1.addColorStop(0, '#0f172a');
-  hGrad1.addColorStop(0.55, '#1d4ed8');
-  hGrad1.addColorStop(1, '#0d9488');
+  hGrad1.addColorStop(0, gradeTheme.headerStart);
+  hGrad1.addColorStop(0.55, gradeTheme.headerMid);
+  hGrad1.addColorStop(1, gradeTheme.headerEnd);
   ctx1.fillStyle = hGrad1;
   ctx1.fillRect(34, 34, A4_W - 68, 144);
-  ctx1.fillStyle = '#f59e0b';
+  ctx1.fillStyle = gradeTheme.goldStripe;
   ctx1.fillRect(34, 178, A4_W - 68, 6);
 
   drawAcademyCrestCanvas(ctx1, 108, 106, 42, preset);
@@ -2699,36 +2765,38 @@ export async function generateStudentReportCardPdfWithPreview(
   const isSingleSubjKarne = analysis.subjectMetrics.length === 1 && analysis.totalQuestions > 0;
   ctx1.textAlign = 'left';
   ctx1.fillStyle = '#ffffff';
-  ctx1.font = '800 32px "Plus Jakarta Sans", sans-serif';
+  ctx1.font = '800 30px "Plus Jakarta Sans", sans-serif';
   ctx1.fillText(
-    isSingleSubjKarne
-      ? `${cover.academyName.toUpperCase()} — TEK DERS GELİŞMİŞ KARNE`
-      : `${cover.academyName.toUpperCase()} — ÖĞRENCİ KARNE ANALİZİ`,
+    gradeTheme.isLgs
+      ? `${cover.academyName.toUpperCase()} — ${effectiveProfile.id === '8' ? '8. SINIF LGS KARNESİ' : '7. SINIF LGS HAZIRLIK KARNESİ'}`
+      : isSingleSubjKarne
+        ? `${cover.academyName.toUpperCase()} — DERS KARNE ANALİZİ`
+        : `${cover.academyName.toUpperCase()} — ÖĞRENCİ KARNE ANALİZİ`,
     172,
-    92
+    90,
+    A4_W - 230
   );
   ctx1.fillStyle = '#e0f2fe';
-  ctx1.font = '700 18px "DM Sans", sans-serif';
+  ctx1.font = '700 17.5px "DM Sans", sans-serif';
   const pubTag = analysis.publisherName?.trim() ? `Yayın: ${analysis.publisherName.trim()} · ` : '';
   ctx1.fillText(
-    isSingleSubjKarne
-      ? `${pubTag}${analysis.subjectMetrics[0].subject} (${analysis.totalQuestions} Soru) · ${effectiveProfile.shortLabel} · ${penaltyText}`
-      : `${pubTag}${effectiveProfile.label} · ${effectiveProfile.optionCount} Şıklı Değerlendirme (${penaltyText})`,
+    `${pubTag}${analysis.examTitle} · ${effectiveProfile.shortLabel} (${penaltyText})`,
     172,
-    126
+    125,
+    A4_W - 230
   );
   ctx1.fillStyle = '#fde68a';
-  ctx1.font = '700 16px "JetBrains Mono", monospace';
-  ctx1.fillText(`KURUM KODU: ${instCode} · TARİH: ${cover.examDate}`, 172, 156);
+  ctx1.font = '700 15px "JetBrains Mono", monospace';
+  ctx1.fillText(`${gradeTheme.tierBadgeText} · TARİH: ${cover.examDate}`, 172, 155, A4_W - 230);
 
-  // Clean Student Identity Card (no thick left bar)
-  ctx1.fillStyle = 'rgba(15, 23, 42, 0.06)';
+  // Clean Student Identity Card
+  ctx1.fillStyle = 'rgba(15, 23, 42, 0.05)';
   ctx1.fillRect(62, 210, A4_W - 116, 118);
   ctx1.fillStyle = '#f8fafc';
   ctx1.fillRect(58, 206, A4_W - 116, 118);
-  ctx1.fillStyle = '#1d4ed8';
+  ctx1.fillStyle = gradeTheme.accentColor;
   ctx1.fillRect(58, 206, A4_W - 116, 4);
-  ctx1.strokeStyle = '#bfdbfe';
+  ctx1.strokeStyle = '#cbd5e1';
   ctx1.lineWidth = 1.5;
   ctx1.strokeRect(58, 206, A4_W - 116, 118);
 
@@ -2742,17 +2810,17 @@ export async function generateStudentReportCardPdfWithPreview(
   ctx1.font = '800 28px "Plus Jakarta Sans", sans-serif';
   ctx1.fillText(analysis.studentName || 'Kayıtlı Öğrenci', 86, 248, summaryTextMaxW);
   ctx1.fillStyle = '#334155';
-  ctx1.font = '600 18px "DM Sans", sans-serif';
+  ctx1.font = '600 17.5px "DM Sans", sans-serif';
   ctx1.fillText(
     `Öğrenci No: ${analysis.studentNumber || '—'}   ·   Sınıf/Şube: ${analysis.classroom}   ·   Düzey: ${effectiveProfile.shortLabel}`,
     86,
     282,
     summaryTextMaxW
   );
-  ctx1.fillStyle = '#0369a1';
+  ctx1.fillStyle = gradeTheme.accentColor;
   ctx1.font = '700 16px "DM Sans", sans-serif';
   ctx1.fillText(
-    `Sınav: ${analysis.examTitle}${analysis.publisherName ? ` · ${analysis.publisherName}` : ''}`,
+    `Deneme: ${analysis.examTitle}${analysis.publisherName ? ` · ${analysis.publisherName}` : ''}`,
     86,
     308,
     summaryTextMaxW
@@ -2767,13 +2835,15 @@ export async function generateStudentReportCardPdfWithPreview(
       analysis.academyRank as 1 | 2 | 3
     );
   }
-  await drawQrBadgeOnCanvas(ctx1, A4_W - 160, 211, 80, options?.qrCodeDataUrl, 'Dijital Karne');
+  await drawQrBadgeOnCanvas(ctx1, A4_W - 160, 211, 80, options?.qrCodeDataUrl, 'Optik Analiz QR');
 
-  // Crisp Top-Hairline KPI Cards: Net, Kurum Puanı, Kurum Sırası, Sınıf Sırası & Puanı
+  // 4 Crisp KPI Cards: TOPLAM NET, PUAN, KURUM SIRASI, SINIF SIRASI & DİLİM (No Tahmini / No İlk Kayıt / No İlk Ölçüm)
   const kpiW = (A4_W - 116 - 48) / 4;
   const isTop3Academy = analysis.academySize > 1 && analysis.academyRank >= 1 && analysis.academyRank <= 3;
   const acadAvgScore = Number((analysis.academyAvgScore ?? analysis.estimatedScore).toFixed(1));
-  const clsAvgScore = Number((analysis.classAvgScore ?? analysis.estimatedScore).toFixed(1));
+  const resolvedGradeRank = Math.max(1, analysis.gradeRank ?? analysis.classRank ?? 1);
+  const resolvedGradeSize = Math.max(analysis.classSize || 1, analysis.gradeSize ?? analysis.classSize ?? 1);
+  const resolvedGradePct = Number((analysis.gradePercentile ?? analysis.percentile ?? 50).toFixed(1));
   const kpis = [
     {
       label: 'TOPLAM NET',
@@ -2784,7 +2854,7 @@ export async function generateStudentReportCardPdfWithPreview(
       shadow: '#bfdbfe',
     },
     {
-      label: 'KURUM PUANI',
+      label: 'PUAN',
       value: `${analysis.estimatedScore.toFixed(1)}`,
       sub: `Kurum Ort: ${acadAvgScore.toFixed(1)} · Maks: ${analysis.maxScore}`,
       bg: '#ecfdf5',
@@ -2795,16 +2865,16 @@ export async function generateStudentReportCardPdfWithPreview(
       label: 'KURUM SIRASI',
       value: `${analysis.academyRank}. / ${Math.max(1, analysis.academySize)}`,
       sub: isTop3Academy
-        ? `Kurum ${analysis.academyRank === 1 ? '1.si' : analysis.academyRank === 2 ? '2.si' : '3.sü'} · Derece Başarısı`
-        : `Dilim: Üst %${Math.max(1, 100 - analysis.percentile).toFixed(1)}`,
+        ? `Kurum ${analysis.academyRank === 1 ? '1.si' : analysis.academyRank === 2 ? '2.si' : '3.sü'} · ${Math.max(1, analysis.academySize)} Katılımcı`
+        : `${Math.max(1, analysis.academySize)} Katılımcı (Tüm Sınıflar)`,
       bg: isTop3Academy ? '#fffbeb' : '#eef2ff',
       accent: isTop3Academy ? '#d97706' : '#4338ca',
       shadow: isTop3Academy ? '#fde68a' : '#c7d2fe',
     },
     {
-      label: 'SINIF SIRASI & PUANI',
+      label: 'SINIF SIRASI & DİLİM',
       value: `${analysis.classRank}. / ${Math.max(1, analysis.classSize)}`,
-      sub: `Sınıf Ort: ${clsAvgScore.toFixed(1)} P · Hedef: ${analysis.projectedNet.toFixed(1)}N`,
+      sub: `${effectiveProfile.shortLabel}: ${resolvedGradeRank}. / ${resolvedGradeSize} · Dilim: %${resolvedGradePct}`,
       bg: '#f0fdfa',
       accent: '#0f766e',
       shadow: '#99f6e4',
@@ -2824,15 +2894,15 @@ export async function generateStudentReportCardPdfWithPreview(
     ctx1.strokeRect(kx, ky, kpiW, 114);
 
     ctx1.fillStyle = '#334155';
-    ctx1.font = '700 14px "DM Sans", sans-serif';
+    ctx1.font = '700 13.5px "DM Sans", sans-serif';
     ctx1.textAlign = 'left';
-    ctx1.fillText(k.label, kx + 18, ky + 34);
+    ctx1.fillText(k.label, kx + 16, ky + 34);
     ctx1.fillStyle = k.accent;
-    ctx1.font = '800 32px "Plus Jakarta Sans", sans-serif';
-    ctx1.fillText(k.value, kx + 18, ky + 74);
+    ctx1.font = '800 30px "Plus Jakarta Sans", sans-serif';
+    ctx1.fillText(k.value, kx + 16, ky + 74);
     ctx1.fillStyle = '#475569';
-    ctx1.font = '600 13.5px "DM Sans", sans-serif';
-    ctx1.fillText(k.sub, kx + 18, ky + 100);
+    ctx1.font = '600 12.5px "DM Sans", sans-serif';
+    ctx1.fillText(k.sub, kx + 16, ky + 100, kpiW - 28);
   });
 
   // Overall Exam Success Progress Bar + 5-Star Rating Banner
@@ -2867,13 +2937,13 @@ export async function generateStudentReportCardPdfWithPreview(
     'Boş',
     'Net',
     'Sınıf Ort.',
-    'Akademi Ort.',
+    'Kurum Ort.',
     'İlerleme, Yıldız & Durum',
   ];
 
   const tblGrad = ctx1.createLinearGradient(58, y1, A4_W - 58, y1 + 38);
-  tblGrad.addColorStop(0, '#1e3a8a');
-  tblGrad.addColorStop(1, '#0f766e');
+  tblGrad.addColorStop(0, gradeTheme.headerMid);
+  tblGrad.addColorStop(1, gradeTheme.headerEnd);
   ctx1.fillStyle = tblGrad;
   ctx1.fillRect(58, y1, A4_W - 116, 38);
   ctx1.fillStyle = '#ffffff';
@@ -2887,7 +2957,7 @@ export async function generateStudentReportCardPdfWithPreview(
   y1 += 38;
 
   analysis.subjectMetrics.slice(0, 7).forEach((s, idx) => {
-    const rowH = 44;
+    const rowH = 42;
     ctx1.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
     ctx1.fillRect(58, y1, A4_W - 116, rowH);
     ctx1.strokeStyle = '#cbd5e1';
@@ -2897,7 +2967,7 @@ export async function generateStudentReportCardPdfWithPreview(
     ctx1.fillStyle = '#0f172a';
     ctx1.font = '700 14.5px "DM Sans", sans-serif';
     ctx1.textAlign = 'left';
-    ctx1.fillText(s.subject.slice(0, 22), colOffsets[0] + 14, y1 + 27);
+    ctx1.fillText(s.subject.slice(0, 22), colOffsets[0] + 14, y1 + 26);
 
     const vals = [
       String(s.total),
@@ -2913,14 +2983,13 @@ export async function generateStudentReportCardPdfWithPreview(
       ctx1.fillStyle =
         vi === 4 ? '#1d4ed8' : vi === 1 ? '#059669' : vi === 2 ? '#e11d48' : '#334155';
       ctx1.font = vi === 4 ? '800 14.5px "JetBrains Mono", monospace' : '600 14px "JetBrains Mono", monospace';
-      ctx1.fillText(v, colOffsets[vi + 2] - 10, y1 + 27);
+      ctx1.fillText(v, colOffsets[vi + 2] - 10, y1 + 26);
     });
 
     const subjVisual = resolveSubjectProgressVisual(s.accuracyPct, s.total > 0);
-    // Top-left inside visual cell: Graphical progress bar + %
     drawInlineProgressBar(ctx1, {
       x: colOffsets[8] + 12,
-      y: y1 + 8,
+      y: y1 + 7,
       w: 118,
       h: 9,
       pct: s.accuracyPct,
@@ -2929,12 +2998,11 @@ export async function generateStudentReportCardPdfWithPreview(
     ctx1.textAlign = 'left';
     ctx1.fillStyle = subjVisual.accentColor;
     ctx1.font = '800 13px "JetBrains Mono", monospace';
-    ctx1.fillText(`%${s.accuracyPct}`, colOffsets[8] + 138, y1 + 17);
+    ctx1.fillText(`%${s.accuracyPct}`, colOffsets[8] + 138, y1 + 16);
 
-    // Bottom-left inside visual cell: 5 Vector Stars + numeric score
     drawStarRatingRow(ctx1, {
       x: colOffsets[8] + 12,
-      cy: y1 + 32,
+      cy: y1 + 31,
       stars: subjVisual.stars,
       maxStars: 5,
       radius: 5.5,
@@ -2946,10 +3014,9 @@ export async function generateStudentReportCardPdfWithPreview(
       labelFont: '700 11.5px "JetBrains Mono", monospace',
     });
 
-    // Right inside visual cell: Başarılı / Gelişmekte / Tekrar Pill Badge
     drawTierPillBadge(ctx1, {
       x: colOffsets[9] - 172,
-      y: y1 + 11,
+      y: y1 + 10,
       w: 160,
       h: 22,
       visual: subjVisual,
@@ -2960,24 +3027,67 @@ export async function generateStudentReportCardPdfWithPreview(
     y1 += rowH;
   });
 
-  // Bar Chart Comparison: Single-Subject Topic Mastery OR Multi-Subject vs Academy Average
-  y1 += 28;
+  // LGS Sözel / Sayısal Section Subtotal Strip for 7th & 8th Grades
+  if (gradeTheme.isLgs) {
+    const lgsSections = computeLgsSectionBreakdown(analysis.subjectMetrics);
+    if (lgsSections.hasBoth) {
+      y1 += 10;
+      const secW = (A4_W - 116 - 16) / 2;
+      const boxes = [
+        {
+          title: 'LGS SÖZEL BÖLÜM TOPLAMI',
+          data: lgsSections.sozel,
+          bg: '#eff6ff',
+          border: '#1d4ed8',
+        },
+        {
+          title: 'LGS SAYISAL BÖLÜM TOPLAMI',
+          data: lgsSections.sayisal,
+          bg: '#fef2f2',
+          border: '#991b1b',
+        },
+      ];
+      boxes.forEach((b, bi) => {
+        const bx = 58 + bi * (secW + 16);
+        ctx1.fillStyle = b.bg;
+        ctx1.fillRect(bx, y1, secW, 44);
+        ctx1.strokeStyle = b.border;
+        ctx1.lineWidth = 1.5;
+        ctx1.strokeRect(bx, y1, secW, 44);
+        ctx1.textAlign = 'left';
+        ctx1.fillStyle = b.border;
+        ctx1.font = '800 12.5px "Plus Jakarta Sans", sans-serif';
+        ctx1.fillText(b.title, bx + 14, y1 + 18);
+        ctx1.fillStyle = '#0f172a';
+        ctx1.font = '700 13px "JetBrains Mono", monospace';
+        ctx1.fillText(
+          `${b.data.total} Soru · ${b.data.correct}D ${b.data.wrong}Y ${b.data.blank}B · ${b.data.net.toFixed(2)} Net`,
+          bx + 14,
+          y1 + 36
+        );
+      });
+      y1 += 48;
+    }
+  }
+
+  // Bar Chart Comparison: Single-Subject Topic Mastery OR Multi-Subject vs Kurum Ortalaması
+  y1 += 24;
   ctx1.fillStyle = '#0f172a';
-  ctx1.font = '800 21px "Plus Jakarta Sans", sans-serif';
+  ctx1.font = '800 20px "Plus Jakarta Sans", sans-serif';
   ctx1.textAlign = 'left';
   ctx1.fillText(
     isSingleSubjKarne
       ? `2. ${analysis.subjectMetrics[0].subject.toLocaleUpperCase('tr-TR')} KONU BAZLI KAZANIM PERFORMANSI`
-      : '2. ÖĞRENCİ NETİ VS AKADEMİ ORTALAMASI GRAFİĞİ',
+      : '2. ÖĞRENCİ NETİ VS KURUM ORTALAMASI GRAFİĞİ',
     58,
     y1
   );
-  y1 += 16;
+  y1 += 14;
 
   const chartRowCount = isSingleSubjKarne
     ? Math.max(1, Math.min(6, analysis.topicGaps.length))
     : Math.max(1, Math.min(6, analysis.subjectMetrics.length));
-  const chartBoxH = Math.min(282, 42 + chartRowCount * 39);
+  const chartBoxH = Math.min(260, 42 + chartRowCount * 36);
   ctx1.fillStyle = '#f8fafc';
   ctx1.fillRect(58, y1, A4_W - 116, chartBoxH);
   ctx1.strokeStyle = '#93c5fd';
@@ -2993,7 +3103,7 @@ export async function generateStudentReportCardPdfWithPreview(
 
     const subjPalette = ['#2563eb', '#0d9488', '#7c3aed', '#d97706', '#e11d48', '#0284c7'];
     analysis.topicGaps.slice(0, 6).forEach((t, idx) => {
-      const ry = y1 + 42 + idx * 39;
+      const ry = y1 + 40 + idx * 36;
       const barColor =
         t.status === 'Tam Hakimiyet'
           ? '#10b981'
@@ -3009,9 +3119,9 @@ export async function generateStudentReportCardPdfWithPreview(
       const barMaxW = 680;
       const fillW = Math.max(8, (Math.max(0, Math.min(100, t.masteryPct)) / 100) * barMaxW);
       ctx1.fillStyle = '#e2e8f0';
-      ctx1.fillRect(barStart, ry + 6, barMaxW, 14);
+      ctx1.fillRect(barStart, ry + 6, barMaxW, 13);
       ctx1.fillStyle = barColor;
-      ctx1.fillRect(barStart, ry + 6, fillW, 14);
+      ctx1.fillRect(barStart, ry + 6, fillW, 13);
 
       ctx1.textAlign = 'right';
       ctx1.fillStyle = '#0f172a';
@@ -3028,12 +3138,12 @@ export async function generateStudentReportCardPdfWithPreview(
     ctx1.fillStyle = '#10b981';
     ctx1.fillRect(220, y1 + 12, 16, 12);
     ctx1.fillStyle = '#334155';
-    ctx1.fillText('Akademi Ortalaması', 244, y1 + 23);
+    ctx1.fillText('Kurum Ortalaması', 244, y1 + 23);
 
     const subjPalette = ['#2563eb', '#0d9488', '#7c3aed', '#d97706', '#e11d48', '#0284c7'];
     const maxSubjQ = Math.max(1, ...analysis.subjectMetrics.map((s) => s.total));
     analysis.subjectMetrics.slice(0, 6).forEach((s, idx) => {
-      const ry = y1 + 42 + idx * 39;
+      const ry = y1 + 40 + idx * 36;
       const barColor = subjPalette[idx % subjPalette.length];
       ctx1.fillStyle = '#0f172a';
       ctx1.font = '700 13.5px "DM Sans", sans-serif';
@@ -3046,35 +3156,33 @@ export async function generateStudentReportCardPdfWithPreview(
       const avgW = Math.max(8, (Math.max(0, s.academyAvgNet) / maxSubjQ) * barMaxW);
 
       ctx1.fillStyle = '#e2e8f0';
-      ctx1.fillRect(barStart, ry + 2, barMaxW, 12);
-      ctx1.fillStyle = 'rgba(15, 23, 42, 0.14)';
-      ctx1.fillRect(barStart + 2, ry + 4, stuW, 12);
+      ctx1.fillRect(barStart, ry + 2, barMaxW, 11);
       ctx1.fillStyle = barColor;
-      ctx1.fillRect(barStart, ry + 2, stuW, 12);
+      ctx1.fillRect(barStart, ry + 2, stuW, 11);
 
       ctx1.fillStyle = '#e2e8f0';
-      ctx1.fillRect(barStart, ry + 18, barMaxW, 9);
+      ctx1.fillRect(barStart, ry + 17, barMaxW, 8);
       ctx1.fillStyle = '#10b981';
-      ctx1.fillRect(barStart, ry + 18, avgW, 9);
+      ctx1.fillRect(barStart, ry + 17, avgW, 8);
 
       ctx1.textAlign = 'right';
       ctx1.fillStyle = '#0f172a';
       ctx1.font = '700 13px "JetBrains Mono", monospace';
-      ctx1.fillText(`${s.net.toFixed(1)} / Ort: ${s.academyAvgNet.toFixed(1)}`, A4_W - 76, ry + 17);
+      ctx1.fillText(`${s.net.toFixed(1)} / Ort: ${s.academyAvgNet.toFixed(1)}`, A4_W - 76, ry + 16);
     });
   }
 
   // Difficulty & Error Type Colorful 3D Cards
-  const bottomBlockY = Math.min(Math.max(y1 + chartBoxH + 22, 1290), A4_H - 90 - 262);
+  const bottomBlockY = Math.min(Math.max(y1 + chartBoxH + 18, 1290), A4_H - 90 - 252);
   const halfW = (A4_W - 116 - 20) / 2;
 
   ctx1.fillStyle = '#dbeafe';
-  ctx1.fillRect(63, bottomBlockY + 5, halfW, 250);
+  ctx1.fillRect(63, bottomBlockY + 5, halfW, 244);
   ctx1.fillStyle = '#eff6ff';
-  ctx1.fillRect(58, bottomBlockY, halfW, 250);
+  ctx1.fillRect(58, bottomBlockY, halfW, 244);
   ctx1.strokeStyle = '#3b82f6';
   ctx1.lineWidth = 2;
-  ctx1.strokeRect(58, bottomBlockY, halfW, 250);
+  ctx1.strokeRect(58, bottomBlockY, halfW, 244);
   ctx1.textAlign = 'left';
   ctx1.fillStyle = '#1e3a8a';
   ctx1.font = '800 18px "Plus Jakarta Sans", sans-serif';
@@ -3100,12 +3208,12 @@ export async function generateStudentReportCardPdfWithPreview(
 
   const rightX = 58 + halfW + 20;
   ctx1.fillStyle = '#fecdd3';
-  ctx1.fillRect(rightX + 5, bottomBlockY + 5, halfW, 250);
+  ctx1.fillRect(rightX + 5, bottomBlockY + 5, halfW, 244);
   ctx1.fillStyle = '#fff1f2';
-  ctx1.fillRect(rightX, bottomBlockY, halfW, 250);
+  ctx1.fillRect(rightX, bottomBlockY, halfW, 244);
   ctx1.strokeStyle = '#e11d48';
   ctx1.lineWidth = 2;
-  ctx1.strokeRect(rightX, bottomBlockY, halfW, 250);
+  ctx1.strokeRect(rightX, bottomBlockY, halfW, 244);
   ctx1.textAlign = 'left';
   ctx1.fillStyle = '#9f1239';
   ctx1.font = '800 18px "Plus Jakarta Sans", sans-serif';
@@ -3130,21 +3238,19 @@ export async function generateStudentReportCardPdfWithPreview(
     ctx1.fillRect(rightX + 20, dy + 8, ((halfW - 42) * pct) / 100, 10);
   });
 
-  // Footer Page 1 (NEVER prints ÖRNEKTİR for real/manual students)
+  // Clean Minimal Footer Page 1 (Kurum Adı · Deneme Adı)
   ctx1.fillStyle = '#0f172a';
   ctx1.fillRect(34, A4_H - 90, A4_W - 68, 56);
   ctx1.fillStyle = '#ffffff';
-  ctx1.font = '700 16px "DM Sans", sans-serif';
+  ctx1.font = '700 15.5px "DM Sans", sans-serif';
   ctx1.textAlign = 'center';
   ctx1.fillText(
-    showSampleStamp
-      ? `${cover.academyName} · Kurum Kodu: ${instCode} · ÇOĞALTILAMAZ · ÖRNEKTİR · Sayfa 1 / 2`
-      : `${cover.academyName} · Kurum Kodu: ${instCode} · ÇOĞALTILAMAZ · RESMİ KARNE · Sayfa 1 / 2`,
+    `${cover.academyName} · ${analysis.examTitle}${analysis.publisherName ? ` · ${analysis.publisherName}` : ''} · Sayfa 1 / 2`,
     A4_W / 2,
     A4_H - 56
   );
 
-  // ---------- SAYFA 2: KONU BAZLI KAZANIM MATRİSİ, KOÇLUK PLANI & 3D İMZA ----------
+  // ---------- SAYFA 2: KONU BAZLI KAZANIM MATRİSİ, ÇALIŞMA PLANI & KÜÇÜK İMZA ----------
   const c2 = document.createElement('canvas');
   c2.width = A4_W;
   c2.height = A4_H;
@@ -3152,14 +3258,14 @@ export async function generateStudentReportCardPdfWithPreview(
 
   ctx2.fillStyle = '#ffffff';
   ctx2.fillRect(0, 0, A4_W, A4_H);
-  ctx2.strokeStyle = preset.secondaryColor;
+  ctx2.strokeStyle = gradeTheme.borderColor;
   ctx2.lineWidth = 4;
   ctx2.strokeRect(34, 34, A4_W - 68, A4_H - 68);
 
   const hGrad2 = ctx2.createLinearGradient(34, 34, A4_W - 34, 120);
-  hGrad2.addColorStop(0, '#0f172a');
-  hGrad2.addColorStop(0.55, '#1d4ed8');
-  hGrad2.addColorStop(1, '#0d9488');
+  hGrad2.addColorStop(0, gradeTheme.headerStart);
+  hGrad2.addColorStop(0.55, gradeTheme.headerMid);
+  hGrad2.addColorStop(1, gradeTheme.headerEnd);
   ctx2.fillStyle = hGrad2;
   ctx2.fillRect(34, 34, A4_W - 68, 86);
   drawAcademyCrestCanvas(ctx2, 88, 77, 28, preset);
@@ -3167,31 +3273,32 @@ export async function generateStudentReportCardPdfWithPreview(
   ctx2.textAlign = 'left';
   ctx2.fillStyle = '#ffffff';
   ctx2.font = '800 24px "Plus Jakarta Sans", sans-serif';
-  ctx2.fillText(`${(analysis.studentName || 'ÖĞRENCİ').toUpperCase()} — KONU BAZLI KAZANIM MATRİSİ & REÇETE`, 134, 72);
+  ctx2.fillText(`${(analysis.studentName || 'ÖĞRENCİ').toUpperCase()} — KONU BAZLI KAZANIM MATRİSİ`, 134, 72, A4_W - 190);
   ctx2.fillStyle = '#fde68a';
-  ctx2.font = '700 15px "JetBrains Mono", monospace';
+  ctx2.font = '700 14.5px "JetBrains Mono", monospace';
   ctx2.fillText(
-    `Öğrenci No: ${analysis.studentNumber || '—'} · ${effectiveProfile.shortLabel} · Kurum: ${instCode}`,
+    `${cover.academyName} · ${analysis.examTitle} · ${effectiveProfile.shortLabel} (${analysis.classroom})`,
     134,
-    100
+    100,
+    A4_W - 190
   );
 
   let y2 = 160;
-  ctx2.fillStyle = preset.secondaryColor;
+  ctx2.fillStyle = gradeTheme.headerMid;
   ctx2.font = '800 21px "Plus Jakarta Sans", sans-serif';
   ctx2.fillText('5. KONU BAZLI KAZANIM MATRİSİ (ÖNCELİKLİ SIRALAMA)', 58, y2);
   y2 += 16;
 
   const tCols = [58, 225, 535, 635, 690, 745, 800, 855, 1020, 1182];
   const tHeaders = ['Ders', 'Konu / Kazanım', 'Kod', 'Soru', 'D', 'Y', 'B', 'İlerleme %', 'Başarı Durumu'];
-  ctx2.fillStyle = preset.secondaryColor;
+  ctx2.fillStyle = gradeTheme.headerMid;
   ctx2.fillRect(58, y2, A4_W - 116, 38);
   ctx2.fillStyle = '#ffffff';
   ctx2.font = '700 13.5px "DM Sans", sans-serif';
   tHeaders.forEach((h, idx) => {
     const alignRight = idx >= 3 && idx <= 6;
     ctx2.textAlign = alignRight ? 'right' : 'left';
-    const tx = alignRight ? tCols[idx + 1] - 10 : idx === 7 || idx === 8 ? tCols[idx] + 10 : tCols[idx] + 10;
+    const tx = alignRight ? tCols[idx + 1] - 10 : tCols[idx] + 10;
     ctx2.fillText(h, tx, y2 + 24);
   });
   y2 += 38;
@@ -3253,25 +3360,25 @@ export async function generateStudentReportCardPdfWithPreview(
     y2 += rowH;
   });
 
-  // AI / Academic Coach Evaluation & Action Plan
+  // Academic Coach Evaluation & Action Plan
   const coachY = Math.max(y2 + 30, 910);
   ctx2.fillStyle = '#f8fafc';
   ctx2.fillRect(58, coachY, A4_W - 116, 370);
-  ctx2.strokeStyle = preset.primaryColor;
+  ctx2.strokeStyle = gradeTheme.borderColor;
   ctx2.lineWidth = 2.5;
   ctx2.strokeRect(58, coachY, A4_W - 116, 370);
 
   ctx2.textAlign = 'left';
-  ctx2.fillStyle = preset.secondaryColor;
+  ctx2.fillStyle = gradeTheme.headerMid;
   ctx2.font = '800 20px "Plus Jakarta Sans", sans-serif';
-  ctx2.fillText('6. PROFESYONEL AKADEMİK DEĞERLENDİRME & 14 GÜNLÜK ÇALIŞMA PLANI', 82, coachY + 42);
+  ctx2.fillText('6. SINAV DEĞERLENDİRMESİ VE ÇALIŞMA PLANI', 82, coachY + 42);
 
   const strongest = [...analysis.subjectMetrics].sort((a, b) => b.accuracyPct - a.accuracyPct)[0];
   const weakest = [...analysis.subjectMetrics].sort((a, b) => a.accuracyPct - b.accuracyPct)[0];
   const criticalList = analysis.topicGaps.filter((t) => t.status === 'Kritik Eksik').slice(0, 3);
   const coachBody =
     analysis.aiCoachSummary ||
-    `${analysis.studentName || 'Öğrencimiz'}, ${effectiveProfile.label} sınavında ${analysis.totalQuestions} soruda ${analysis.totalCorrect} doğru, ${analysis.totalWrong} yanlış, ${analysis.totalBlank} boş ile ${analysis.totalNet.toFixed(2)} net ve ${analysis.estimatedScore.toFixed(1)} puan elde etti. En yüksek başarı %${strongest?.accuracyPct ?? 0} ile ${strongest?.subject ?? 'Türkçe'} dersinde görülürken; ${weakest?.subject ?? 'Matematik'} (%${weakest?.accuracyPct ?? 0}) alanında öncelikli tekrar planı önerilmektedir. Kritik konular: ${criticalList.map((t) => t.topic).join(', ') || 'Temel kazanım tekrarları'}. Önümüzdeki 14 günde günde 25 dk konu + 20 yeni nesil soru rutiniyle tahmini ${analysis.projectedNet.toFixed(1)} net (${analysis.projectedScore.toFixed(1)} puan) hedefine ulaşılması beklenmektedir.`;
+    `${analysis.studentName || 'Öğrencimiz'}, ${analysis.examTitle} (${effectiveProfile.shortLabel}) sınavında ${analysis.totalQuestions} soruda ${analysis.totalCorrect} doğru, ${analysis.totalWrong} yanlış, ${analysis.totalBlank} boş ile ${analysis.totalNet.toFixed(2)} net ve ${analysis.estimatedScore.toFixed(1)} puan elde etti. Kurum sırası ${analysis.academyRank}/${Math.max(1, analysis.academySize)}, sınıf sırası ${analysis.classRank}/${Math.max(1, analysis.classSize)} (yüzdelik dilim %${resolvedGradePct}) olarak hesaplandı. En güçlü alan %${strongest?.accuracyPct ?? 0} ile ${strongest?.subject ?? 'Türkçe'} olurken; ${weakest?.subject ?? 'Matematik'} (%${weakest?.accuracyPct ?? 0}) alanında öncelikli tekrar planı önerilmektedir. Öncelikli konular: ${criticalList.map((t) => t.topic).join(', ') || 'Temel kazanım tekrarları'}.`;
 
   ctx2.fillStyle = '#1e293b';
   ctx2.font = '500 17px "DM Sans", sans-serif';
@@ -3288,43 +3395,41 @@ export async function generateStudentReportCardPdfWithPreview(
     cy += 8;
   }
 
-  // Bottom 3D Furkan Signature + Stamp (NEVER prints ÖRNEKTİR for real/manual students)
-  const sigY = 1365;
+  // Subtle Bottom Area: Kurum + Deneme Adı + QR + Compact Short Signature
+  const sigY = 1385;
   ctx2.textAlign = 'left';
-  ctx2.fillStyle = '#1d4ed8';
-  ctx2.font = '800 22px "Plus Jakarta Sans", sans-serif';
-  ctx2.fillText(
-    showSampleStamp ? 'RESMİ ÖLÇME DEĞERLENDİRME BELGESİ · ÖRNEKTİR' : 'RESMİ ÖLÇME DEĞERLENDİRME BELGESİ',
-    68,
-    sigY + 46
-  );
+  ctx2.fillStyle = gradeTheme.headerMid;
+  ctx2.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx2.fillText(`${cover.academyName}`, 68, sigY + 42);
   ctx2.fillStyle = '#475569';
-  ctx2.font = '600 16px "DM Sans", sans-serif';
-  ctx2.fillText(`${cover.securityNotice}`, 68, sigY + 78);
+  ctx2.font = '600 15px "DM Sans", sans-serif';
+  ctx2.fillText(
+    `${analysis.examTitle}${analysis.publisherName ? ` · ${analysis.publisherName}` : ''} · ${cover.examDate}`,
+    68,
+    sigY + 70
+  );
 
   await drawQrBadgeOnCanvas(
     ctx2,
-    A4_W - 510,
-    sigY - 4,
-    88,
+    A4_W - 430,
+    sigY - 6,
+    84,
     options?.qrCodeDataUrl,
-    'Dijital Karne QR'
+    'Optik Analiz QR'
   );
 
-  draw3DFurkanSignature(ctx2, A4_W - 360, sigY, '#0f172a', '#f59e0b');
+  draw3DFurkanSignature(ctx2, A4_W - 235, sigY + 6, '#0f172a', '#f59e0b', 0.52);
   ctx2.textAlign = 'center';
-  ctx2.fillStyle = '#0f172a';
-  ctx2.font = '800 20px "Plus Jakarta Sans", sans-serif';
-  ctx2.fillText(`${cover.signatureName} (${cover.signatureTitle})`, A4_W - 240, sigY + 118);
+  ctx2.fillStyle = '#475569';
+  ctx2.font = '700 14px "DM Sans", sans-serif';
+  ctx2.fillText(shortSig, A4_W - 170, sigY + 78);
 
   ctx2.fillStyle = '#0f172a';
   ctx2.fillRect(34, A4_H - 90, A4_W - 68, 56);
   ctx2.fillStyle = '#ffffff';
-  ctx2.font = '700 16px "DM Sans", sans-serif';
+  ctx2.font = '700 15.5px "DM Sans", sans-serif';
   ctx2.fillText(
-    showSampleStamp
-      ? `${cover.academyName} · Kurum Kodu: ${instCode} · ÇOĞALTILAMAZ · ÖRNEKTİR · Sayfa 2 / 2`
-      : `${cover.academyName} · Kurum Kodu: ${instCode} · ÇOĞALTILAMAZ · RESMİ KARNE · Sayfa 2 / 2`,
+    `${cover.academyName} · ${analysis.examTitle}${analysis.publisherName ? ` · ${analysis.publisherName}` : ''} · Sayfa 2 / 2`,
     A4_W / 2,
     A4_H - 56
   );
@@ -3459,16 +3564,14 @@ export async function generateInstitutionsListPdf(
       y += rowH;
     });
 
-    draw3DFurkanSignature(ctx, A4_W - 330, A4_H - 210, preset.secondaryColor, preset.goldColor);
+    draw3DFurkanSignature(ctx, A4_W - 220, A4_H - 175, preset.secondaryColor, preset.goldColor, 0.5);
     ctx.fillStyle = preset.secondaryColor;
     ctx.fillRect(36, A4_H - 92, A4_W - 72, 56);
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 15px "DM Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      cover.isSampleDemo
-        ? `${cover.academyName} · ${cover.signatureName} 3D İmzalı · ÇOĞALTILAMAZ · ÖRNEKTİR`
-        : `${cover.academyName} · ${cover.signatureName} 3D İmzalı · ÇOĞALTILAMAZ · RESMİ KURUM LİSTESİ`,
+      `${cover.academyName} · Kurum Listesi · Sayfa ${p + 1}/${totalPages}`,
       A4_W / 2,
       A4_H - 58
     );
@@ -3583,16 +3686,14 @@ export async function generateStudentsListPdf(
       y += rowH;
     });
 
-    draw3DFurkanSignature(ctx, A4_W - 330, A4_H - 210, preset.secondaryColor, preset.goldColor);
+    draw3DFurkanSignature(ctx, A4_W - 220, A4_H - 175, preset.secondaryColor, preset.goldColor, 0.5);
     ctx.fillStyle = preset.secondaryColor;
     ctx.fillRect(36, A4_H - 92, A4_W - 72, 56);
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 15px "DM Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      cover.isSampleDemo
-        ? `${activeInstitution.name} (${activeInstitution.code8}) · ${cover.signatureName} 3D İmzalı · ÇOĞALTILAMAZ · ÖRNEKTİR`
-        : `${activeInstitution.name} (${activeInstitution.code8}) · ${cover.signatureName} 3D İmzalı · ÇOĞALTILAMAZ · RESMİ LİSTE`,
+      `${activeInstitution.name} · Öğrenci Listesi · Sayfa ${p + 1}/${totalPages}`,
       A4_W / 2,
       A4_H - 58
     );
@@ -3939,13 +4040,12 @@ export async function generateWeeklyRankingPdf(params: {
       y += rowH;
     });
 
-    // Bottom 3D Signature
-    draw3DFurkanSignature(ctx, A4_W - 330, A4_H - 210, '#0f172a', '#f59e0b');
+    draw3DFurkanSignature(ctx, A4_W - 220, A4_H - 175, '#0f172a', '#f59e0b', 0.5);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#334155';
     ctx.font = '700 15px "DM Sans", sans-serif';
     ctx.fillText(
-      `PANO ASMA VE VELİ BİLGİLENDİRME RESMİ SIRALAMASI · ${params.cover.signatureName} (${params.cover.signatureTitle})`,
+      `${params.academyName} · Pano Sıralaması · ${formatCompactSignatureName(params.cover.signatureName)}`,
       58,
       A4_H - 135
     );
@@ -3956,7 +4056,7 @@ export async function generateWeeklyRankingPdf(params: {
     ctx.font = '700 15px "DM Sans", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(
-      `${params.academyName} · Kurum Kodu: ${params.institutionCode8} · ÇOĞALTILAMAZ · Sayfa ${p + 1}/${totalPages}`,
+      `${params.academyName} · Sıralama Listesi · Sayfa ${p + 1}/${totalPages}`,
       A4_W / 2,
       A4_H - 56
     );
@@ -4035,8 +4135,8 @@ export function buildWeeklyPcStandaloneHtml(params: {
       <tbody id="tbody"></tbody>
     </table>
     <div class="foot">
-      <span>Doğruluk Akademi Bilgisayar Uyumlu Rapor</span>
-      <span>ÇOĞALTILAMAZ · ${params.academyName} (${params.institutionCode8})</span>
+      <span>${params.academyName}</span>
+      <span>${params.kts2Name}</span>
     </div>
   </div>
   <script>
@@ -4411,11 +4511,13 @@ export async function generateParentInformationReportPdf(
   const effectiveInstitution = (institutionName || cover.academyName || 'Doğruluk Akademi').trim();
   const effectiveCode8 = (institutionCode8 || cover.institutionCode8 || '48291045').trim();
   const preset = getLogoPreset(cover.logoStyleId);
-  const showSampleStamp = Boolean(cover.isSampleDemo);
+  const effectiveProfile = getGradeProfile(analysis.gradeId ?? gradeProfile.id);
+  const gradeTheme = resolveKarneGradeTheme(effectiveProfile.id);
+  const shortSig = formatCompactSignatureName(cover.signatureName);
 
   const report = buildParentInformationReportData({
     analysis,
-    gradeProfile,
+    gradeProfile: effectiveProfile,
     institutionName: effectiveInstitution,
     institutionCode8: effectiveCode8,
     examDate: cover.examDate,
@@ -4425,7 +4527,7 @@ export async function generateParentInformationReportPdf(
     parentMessage,
   });
 
-  // ==================== SAYFA 1: VELİ ÖZETİ, DERS PERFORMANSI & GELİŞİM GRAFİĞİ ====================
+  // ==================== SAYFA 1: VELİ ÖZETİ, DERS PERFORMANSI & TEK/ÇOKLU SINAV GRAFİĞİ ====================
   const c1 = document.createElement('canvas');
   c1.width = A4_W;
   c1.height = A4_H;
@@ -4435,51 +4537,58 @@ export async function generateParentInformationReportPdf(
   ctx1.fillRect(0, 0, A4_W, A4_H);
   ctx1.fillStyle = '#ffffff';
   ctx1.fillRect(24, 24, A4_W - 48, A4_H - 48);
-  ctx1.strokeStyle = preset.secondaryColor;
+  ctx1.strokeStyle = gradeTheme.borderColor;
   ctx1.lineWidth = 4;
   ctx1.strokeRect(34, 34, A4_W - 68, A4_H - 68);
 
-  // Header band
+  // Header band (grade-tier themed)
   const hGrad1 = ctx1.createLinearGradient(34, 34, A4_W - 34, 178);
-  hGrad1.addColorStop(0, '#0f172a');
-  hGrad1.addColorStop(0.55, preset.secondaryColor);
-  hGrad1.addColorStop(1, '#047857');
+  hGrad1.addColorStop(0, gradeTheme.headerStart);
+  hGrad1.addColorStop(0.55, gradeTheme.headerMid);
+  hGrad1.addColorStop(1, gradeTheme.isLgs ? gradeTheme.headerEnd : '#047857');
   ctx1.fillStyle = hGrad1;
   ctx1.fillRect(34, 34, A4_W - 68, 144);
-  ctx1.fillStyle = preset.goldColor;
+  ctx1.fillStyle = gradeTheme.goldStripe;
   ctx1.fillRect(34, 178, A4_W - 68, 6);
 
   drawAcademyCrestCanvas(ctx1, 108, 106, 42, preset);
 
   ctx1.textAlign = 'left';
   ctx1.fillStyle = '#ffffff';
-  ctx1.font = '800 30px "Plus Jakarta Sans", sans-serif';
-  ctx1.fillText(`${report.institutionName.toUpperCase()} — VELİ BİLGİLENDİRME RAPORU`, 172, 90, A4_W - 230);
-  ctx1.fillStyle = '#d1fae5';
-  ctx1.font = '700 17.5px "DM Sans", sans-serif';
+  ctx1.font = '800 29px "Plus Jakarta Sans", sans-serif';
   ctx1.fillText(
-    `${report.publisherName ? `Yayın: ${report.publisherName} · ` : ''}${report.gradeLabel} · ${report.penaltyRuleText}`,
+    gradeTheme.isLgs
+      ? `${report.institutionName.toUpperCase()} — ${report.gradeShortLabel.includes('8') ? '8. SINIF LGS VELİ RAPORU' : '7. SINIF LGS HAZIRLIK VELİ RAPORU'}`
+      : `${report.institutionName.toUpperCase()} — VELİ BİLGİLENDİRME RAPORU`,
+    172,
+    90,
+    A4_W - 230
+  );
+  ctx1.fillStyle = '#d1fae5';
+  ctx1.font = '700 17px "DM Sans", sans-serif';
+  ctx1.fillText(
+    `${report.publisherName ? `Yayın: ${report.publisherName} · ` : ''}${report.examTitle} · ${report.penaltyRuleText}`,
     172,
     124,
     A4_W - 230
   );
   ctx1.fillStyle = '#fde68a';
-  ctx1.font = '700 15.5px "JetBrains Mono", monospace';
+  ctx1.font = '700 15px "JetBrains Mono", monospace';
   ctx1.fillText(
-    `KURUM KODU: ${report.institutionCode8} · RAPOR TARİHİ: ${report.examDate} · ${report.dataModeLabel.toUpperCase()}`,
+    `${gradeTheme.tierBadgeText} · TARİH: ${report.examDate}`,
     172,
     154,
     A4_W - 230
   );
 
-  // Parent greeting & student summary box (clean top hairline, no thick left bar)
-  ctx1.fillStyle = 'rgba(15, 23, 42, 0.06)';
+  // Parent greeting & student summary box
+  ctx1.fillStyle = 'rgba(15, 23, 42, 0.05)';
   ctx1.fillRect(62, 208, A4_W - 116, 130);
-  ctx1.fillStyle = '#f0fdf4';
+  ctx1.fillStyle = gradeTheme.isLgs ? '#fef2f2' : '#f0fdf4';
   ctx1.fillRect(58, 204, A4_W - 116, 130);
-  ctx1.fillStyle = '#059669';
+  ctx1.fillStyle = gradeTheme.isLgs ? '#991b1b' : '#059669';
   ctx1.fillRect(58, 204, A4_W - 116, 4);
-  ctx1.strokeStyle = '#86efac';
+  ctx1.strokeStyle = gradeTheme.isLgs ? '#fecaca' : '#86efac';
   ctx1.lineWidth = 1.5;
   ctx1.strokeRect(58, 204, A4_W - 116, 130);
 
@@ -4490,9 +4599,9 @@ export async function generateParentInformationReportPdf(
     : A4_W - 260;
 
   ctx1.textAlign = 'left';
-  ctx1.fillStyle = '#065f46';
-  ctx1.font = '700 15px "DM Sans", sans-serif';
-  ctx1.fillText('SAYIN VELİMİZ, ÖĞRENCİMİZİN SINAV PERFORMANS VE SIRALAMA KARNESİ', 86, 234, parentSummaryMaxW);
+  ctx1.fillStyle = gradeTheme.isLgs ? '#991b1b' : '#065f46';
+  ctx1.font = '700 14.5px "DM Sans", sans-serif';
+  ctx1.fillText('SAYIN VELİMİZ, ÖĞRENCİMİZİN SINAV SONUÇ VE SIRALAMA BİLGİLENDİRMESİ', 86, 234, parentSummaryMaxW);
 
   ctx1.fillStyle = '#0f172a';
   ctx1.font = '800 28px "Plus Jakarta Sans", sans-serif';
@@ -4506,10 +4615,10 @@ export async function generateParentInformationReportPdf(
     300,
     parentSummaryMaxW
   );
-  ctx1.fillStyle = '#047857';
+  ctx1.fillStyle = gradeTheme.isLgs ? '#b91c1c' : '#047857';
   ctx1.font = '700 15.5px "DM Sans", sans-serif';
   ctx1.fillText(
-    `Sınav: ${report.examTitle}${report.publisherName ? ` · Yayın: ${report.publisherName}` : ''}`,
+    `Deneme: ${report.examTitle}${report.publisherName ? ` · Yayın: ${report.publisherName}` : ''}`,
     86,
     324,
     parentSummaryMaxW
@@ -4524,9 +4633,9 @@ export async function generateParentInformationReportPdf(
       report.metrics.academyRank as 1 | 2 | 3
     );
   }
-  await drawQrBadgeOnCanvas(ctx1, A4_W - 164, 211, 86, qrCodeDataUrl, 'Dijital Karne QR');
+  await drawQrBadgeOnCanvas(ctx1, A4_W - 164, 211, 86, qrCodeDataUrl, 'Optik Analiz QR');
 
-  // 4 Key KPI Cards: Net, Kurum Puanı & Ort, Kurum Sıralaması, Sınıf Sıralaması & Puanı
+  // 4 Key KPI Cards: TOPLAM NET, PUAN, KURUM SIRALAMASI, SINIF SIRASI & DİLİM (No Tahmini / No Sonraki Hedef / No İlk Kayıt)
   const kpiW = (A4_W - 116 - 48) / 4;
   const hasMultiHistory = report.trendSeries.filter((t) => !t.isProjected).length > 1;
   const netSign = report.metrics.netDelta >= 0 ? '+' : '';
@@ -4548,7 +4657,7 @@ export async function generateParentInformationReportPdf(
       shadow: '#bfdbfe',
     },
     {
-      label: 'KURUM PUANI',
+      label: 'PUAN',
       value: `${report.metrics.estimatedScore.toFixed(1)}`,
       sub: hasMultiHistory
         ? `Kurum Ort: ${report.metrics.academyAvgScore.toFixed(1)} (${scoreSign}${report.metrics.scoreDelta.toFixed(1)}p)`
@@ -4564,22 +4673,22 @@ export async function generateParentInformationReportPdf(
           ? `${report.metrics.academyRank}. / ${report.metrics.academySize}`
           : `%${report.metrics.successPct}`,
       sub: isTop3AcademyParent
-        ? `Kurum ${report.metrics.academyRank === 1 ? '1.si' : report.metrics.academyRank === 2 ? '2.si' : '3.sü'} · Başarı: %${report.metrics.successPct}`
-        : `Başarı: %${report.metrics.successPct} · Üst %${Math.max(1, 100 - report.metrics.percentile).toFixed(0)}`,
+        ? `Kurum ${report.metrics.academyRank === 1 ? '1.si' : report.metrics.academyRank === 2 ? '2.si' : '3.sü'} · ${report.metrics.academySize} Katılımcı`
+        : `${report.metrics.academySize} Katılımcı · Başarı: %${report.metrics.successPct}`,
       bg: isTop3AcademyParent ? '#fffbeb' : '#eef2ff',
       accent: isTop3AcademyParent ? '#d97706' : '#4338ca',
       shadow: isTop3AcademyParent ? '#fde68a' : '#c7d2fe',
     },
     {
-      label: 'SINIF SIRASI & PUANI',
+      label: 'SINIF SIRASI & DİLİM',
       value:
         report.metrics.classSize > 0
           ? `${report.metrics.classRank}. / ${report.metrics.classSize}`
-          : `${report.metrics.targetNet.toFixed(1)} Net`,
+          : `%${report.metrics.gradePercentile.toFixed(1)}`,
       sub:
-        report.metrics.classSize > 0
-          ? `Sınıf Ort: ${report.metrics.classAvgScore.toFixed(1)} P · Hedef: ${report.metrics.targetNet.toFixed(1)}N`
-          : `Hedef Puan: ${report.metrics.targetScore.toFixed(1)}`,
+        report.metrics.gradeSize > 0
+          ? `${report.gradeShortLabel}: ${report.metrics.gradeRank}. / ${report.metrics.gradeSize} · Dilim: %${report.metrics.gradePercentile.toFixed(1)}`
+          : `Sınıf Ort: ${report.metrics.classAvgScore.toFixed(1)} P`,
       bg: '#f0fdfa',
       accent: '#0f766e',
       shadow: '#99f6e4',
@@ -4608,7 +4717,7 @@ export async function generateParentInformationReportPdf(
     ctx1.fillText(k.value, kx + 16, ky + 72);
     ctx1.fillStyle = '#475569';
     ctx1.font = '600 12.5px "DM Sans", sans-serif';
-    ctx1.fillText(k.sub.slice(0, 34), kx + 16, ky + 99);
+    ctx1.fillText(k.sub, kx + 16, ky + 99, kpiW - 28);
   });
 
   // Overall Exam Success Progress Bar + 5-Star Rating Banner
@@ -4644,8 +4753,8 @@ export async function generateParentInformationReportPdf(
     'Yıldız & Durum',
   ];
   const tblGrad = ctx1.createLinearGradient(58, y1, A4_W - 58, y1 + 38);
-  tblGrad.addColorStop(0, '#0f172a');
-  tblGrad.addColorStop(1, '#047857');
+  tblGrad.addColorStop(0, gradeTheme.headerStart);
+  tblGrad.addColorStop(1, gradeTheme.isLgs ? gradeTheme.headerEnd : '#047857');
   ctx1.fillStyle = tblGrad;
   ctx1.fillRect(58, y1, A4_W - 116, 38);
   ctx1.fillStyle = '#ffffff';
@@ -4658,7 +4767,7 @@ export async function generateParentInformationReportPdf(
   });
   y1 += 38;
 
-  report.subjectRows.slice(0, 8).forEach((s, idx) => {
+  report.subjectRows.slice(0, 7).forEach((s, idx) => {
     const rowH = 38;
     ctx1.fillStyle = idx % 2 === 0 ? '#ffffff' : '#f8fafc';
     ctx1.fillRect(58, y1, A4_W - 116, rowH);
@@ -4689,7 +4798,6 @@ export async function generateParentInformationReportPdf(
 
     const subjVisual = resolveSubjectProgressVisual(s.accuracyPct, hasAnyEvaluatedData);
 
-    // Col 7: Inline Graphical Progress Bar + Percentage
     drawInlineProgressBar(ctx1, {
       x: colOffsets[7] + 12,
       y: y1 + 14,
@@ -4703,7 +4811,6 @@ export async function generateParentInformationReportPdf(
     ctx1.font = '800 13.5px "JetBrains Mono", monospace';
     ctx1.fillText(`%${s.accuracyPct}`, colOffsets[8] - 10, y1 + 24);
 
-    // Col 8: 5 Vector Stars + Tier Pill (Başarılı / Gelişmekte / Tekrar)
     drawStarRatingRow(ctx1, {
       x: colOffsets[8] + 12,
       cy: y1 + 19,
@@ -4731,21 +4838,63 @@ export async function generateParentInformationReportPdf(
     y1 += rowH;
   });
 
-  // 2. Kurum & Sınıf Başarı Grafiği + Page-1 Konu Eksikleri Vitrini
-  y1 += 30;
+  // LGS Sözel / Sayısal Subtotal Strip for 7th & 8th Grades
+  if (gradeTheme.isLgs) {
+    const lgsSections = computeLgsSectionBreakdown(report.subjectRows);
+    if (lgsSections.hasBoth) {
+      y1 += 8;
+      const secW = (A4_W - 116 - 16) / 2;
+      const boxes = [
+        { title: 'LGS SÖZEL BÖLÜM TOPLAMI', data: lgsSections.sozel, bg: '#eff6ff', border: '#1d4ed8' },
+        { title: 'LGS SAYISAL BÖLÜM TOPLAMI', data: lgsSections.sayisal, bg: '#fef2f2', border: '#991b1b' },
+      ];
+      boxes.forEach((b, bi) => {
+        const bx = 58 + bi * (secW + 16);
+        ctx1.fillStyle = b.bg;
+        ctx1.fillRect(bx, y1, secW, 42);
+        ctx1.strokeStyle = b.border;
+        ctx1.lineWidth = 1.5;
+        ctx1.strokeRect(bx, y1, secW, 42);
+        ctx1.textAlign = 'left';
+        ctx1.fillStyle = b.border;
+        ctx1.font = '800 12px "Plus Jakarta Sans", sans-serif';
+        ctx1.fillText(b.title, bx + 14, y1 + 17);
+        ctx1.fillStyle = '#0f172a';
+        ctx1.font = '700 12.5px "JetBrains Mono", monospace';
+        ctx1.fillText(
+          `${b.data.total} Soru · ${b.data.correct}D ${b.data.wrong}Y ${b.data.blank}B · ${b.data.net.toFixed(2)} Net`,
+          bx + 14,
+          y1 + 35
+        );
+      });
+      y1 += 46;
+    }
+  }
+
+  // 2. Tek Sınav -> Ders Bazlı Net & Kurum Ort. Grafiği | Çoklu Sınav -> Dönemsel Gelişim Grafiği
+  y1 += 24;
   ctx1.fillStyle = '#0f172a';
-  ctx1.font = '800 20px "Plus Jakarta Sans", sans-serif';
+  ctx1.font = '800 19.5px "Plus Jakarta Sans", sans-serif';
   ctx1.textAlign = 'left';
-  ctx1.fillText('2. KURUM / SINIF PERFORMANS KIYASLAMASI VE ÖNCELİKLİ KONU EKSİKLERİ', 58, y1);
+  const isSingleSubjParent = report.subjectRows.length <= 1;
+  ctx1.fillText(
+    report.isSingleExam
+      ? isSingleSubjParent
+        ? '2. KONU HAKİMİYETİ DAĞILIMI VE ÖNCELİKLİ KONU EKSİKLERİ'
+        : '2. DERS BAZLI NET VS KURUM ORTALAMASI VE ÖNCELİKLİ KONULAR'
+      : '2. DENEME BAZLI NET GELİŞİMİ VE ÖNCELİKLİ KONU EKSİKLERİ',
+    58,
+    y1
+  );
   y1 += 14;
 
-  const totalAvailBoxH = Math.max(280, A4_H - 115 - y1);
+  const totalAvailBoxH = Math.max(260, A4_H - 115 - y1);
   const weakTopicsPreview = report.prioritizedTopics
     .filter((t) => t.status !== 'Tam Hakimiyet')
     .slice(0, 4);
-  const hasTopicPreviewStrip = weakTopicsPreview.length > 0 && totalAvailBoxH >= 420;
+  const hasTopicPreviewStrip = weakTopicsPreview.length > 0 && totalAvailBoxH >= 400;
   const chartBoxY = y1;
-  const chartBoxH = hasTopicPreviewStrip ? totalAvailBoxH - 178 : totalAvailBoxH;
+  const chartBoxH = hasTopicPreviewStrip ? totalAvailBoxH - 174 : totalAvailBoxH;
 
   ctx1.fillStyle = '#f8fafc';
   ctx1.fillRect(58, chartBoxY, A4_W - 116, chartBoxH);
@@ -4753,99 +4902,170 @@ export async function generateParentInformationReportPdf(
   ctx1.lineWidth = 2;
   ctx1.strokeRect(58, chartBoxY, A4_W - 116, chartBoxH);
 
-  // Legend
-  ctx1.fillStyle = '#1d4ed8';
-  ctx1.fillRect(82, chartBoxY + 18, 18, 12);
-  ctx1.fillStyle = '#0f172a';
-  ctx1.font = '700 14px "DM Sans", sans-serif';
-  ctx1.fillText('Öğrenci Neti', 108, chartBoxY + 29);
-
-  ctx1.fillStyle = '#10b981';
-  ctx1.fillRect(240, chartBoxY + 18, 18, 12);
-  ctx1.fillStyle = '#0f172a';
-  ctx1.fillText('Kurum Ortalaması', 266, chartBoxY + 29);
-
-  ctx1.strokeStyle = '#d97706';
-  ctx1.lineWidth = 3;
-  ctx1.setLineDash([8, 6]);
-  ctx1.beginPath();
-  ctx1.moveTo(435, chartBoxY + 24);
-  ctx1.lineTo(468, chartBoxY + 24);
-  ctx1.stroke();
-  ctx1.setLineDash([]);
-  ctx1.fillStyle = '#92400e';
-  ctx1.fillText(`Hedef Net (${report.metrics.targetNet.toFixed(1)})`, 476, chartBoxY + 29);
-
   const plotX = 128;
-  const plotY = chartBoxY + 56;
+  const plotY = chartBoxY + 54;
   const plotW = A4_W - 116 - 112;
-  const plotH = Math.max(120, chartBoxH - 104);
-  const maxChartNet = Math.max(
-    10,
-    report.metrics.totalQuestions,
-    ...report.trendSeries.map((t) => Math.max(t.studentNet, t.academyAvgNet, t.targetNet))
-  );
+  const plotH = Math.max(115, chartBoxH - 102);
 
-  // Gridlines
-  for (let gi = 0; gi <= 4; gi++) {
-    const val = (maxChartNet * gi) / 4;
-    const gy = plotY + plotH - (gi / 4) * plotH;
-    ctx1.strokeStyle = '#e2e8f0';
-    ctx1.lineWidth = 1;
-    ctx1.beginPath();
-    ctx1.moveTo(plotX, gy);
-    ctx1.lineTo(plotX + plotW, gy);
-    ctx1.stroke();
+  if (report.isSingleExam) {
+    if (isSingleSubjParent && report.prioritizedTopics.length > 0) {
+      ctx1.fillStyle = '#0d9488';
+      ctx1.fillRect(82, chartBoxY + 18, 18, 12);
+      ctx1.fillStyle = '#0f172a';
+      ctx1.font = '700 14px "DM Sans", sans-serif';
+      ctx1.fillText('Konu Hakimiyet Oranı (%)', 108, chartBoxY + 29);
 
-    ctx1.fillStyle = '#64748b';
-    ctx1.font = '600 12.5px "JetBrains Mono", monospace';
-    ctx1.textAlign = 'right';
-    ctx1.fillText(val.toFixed(0), plotX - 12, gy + 4);
-  }
+      const topicBars = report.prioritizedTopics.slice(0, 6);
+      for (let gi = 0; gi <= 4; gi++) {
+        const val = gi * 25;
+        const gy = plotY + plotH - (gi / 4) * plotH;
+        ctx1.strokeStyle = '#e2e8f0';
+        ctx1.lineWidth = 1;
+        ctx1.beginPath();
+        ctx1.moveTo(plotX, gy);
+        ctx1.lineTo(plotX + plotW, gy);
+        ctx1.stroke();
+        ctx1.fillStyle = '#64748b';
+        ctx1.font = '600 12px "JetBrains Mono", monospace';
+        ctx1.textAlign = 'right';
+        ctx1.fillText(`%${val}`, plotX - 10, gy + 4);
+      }
 
-  // Target dashed line
-  const targetY = plotY + plotH - (report.metrics.targetNet / maxChartNet) * plotH;
-  ctx1.strokeStyle = '#d97706';
-  ctx1.lineWidth = 2;
-  ctx1.setLineDash([8, 6]);
-  ctx1.beginPath();
-  ctx1.moveTo(plotX, targetY);
-  ctx1.lineTo(plotX + plotW, targetY);
-  ctx1.stroke();
-  ctx1.setLineDash([]);
+      const slotW = plotW / Math.max(1, topicBars.length);
+      const barW = Math.min(54, slotW * 0.45);
+      topicBars.forEach((tb, idx) => {
+        const cx = plotX + idx * slotW + slotW / 2;
+        const barH = Math.max(6, (tb.masteryPct / 100) * plotH);
+        ctx1.fillStyle =
+          tb.masteryPct >= 75 ? '#10b981' : tb.masteryPct >= 45 ? '#f59e0b' : '#e11d48';
+        ctx1.fillRect(cx - barW / 2, plotY + plotH - barH, barW, barH);
+        ctx1.fillStyle = '#0f172a';
+        ctx1.font = '800 13px "JetBrains Mono", monospace';
+        ctx1.textAlign = 'center';
+        ctx1.fillText(`%${tb.masteryPct}`, cx, plotY + plotH - barH - 8);
+        ctx1.fillStyle = '#334155';
+        ctx1.font = '600 11.5px "DM Sans", sans-serif';
+        ctx1.fillText(tb.topic.slice(0, 16), cx, plotY + plotH + 22);
+      });
+    } else {
+      ctx1.fillStyle = '#1d4ed8';
+      ctx1.fillRect(82, chartBoxY + 18, 18, 12);
+      ctx1.fillStyle = '#0f172a';
+      ctx1.font = '700 14px "DM Sans", sans-serif';
+      ctx1.fillText('Öğrenci Neti', 108, chartBoxY + 29);
 
-  const count = Math.max(1, report.trendSeries.length);
-  const slotW = plotW / count;
-  const barW = Math.min(44, slotW * 0.28);
+      ctx1.fillStyle = '#10b981';
+      ctx1.fillRect(240, chartBoxY + 18, 18, 12);
+      ctx1.fillStyle = '#0f172a';
+      ctx1.fillText('Kurum Ortalaması', 266, chartBoxY + 29);
 
-  report.trendSeries.forEach((pt, idx) => {
-    const cx = plotX + idx * slotW + slotW / 2;
-    const stuH = Math.max(4, (pt.studentNet / maxChartNet) * plotH);
-    const avgH = Math.max(4, (pt.academyAvgNet / maxChartNet) * plotH);
+      const subjBars = report.subjectRows.slice(0, 6);
+      const maxSubjNet = Math.max(
+        5,
+        ...subjBars.map((s) => Math.max(s.total, s.net, s.academyAvgNet))
+      );
 
-    // Student bar
-    ctx1.fillStyle = pt.isProjected ? '#60a5fa' : pt.isCurrent ? '#0f172a' : '#1d4ed8';
-    ctx1.fillRect(cx - barW - 3, plotY + plotH - stuH, barW, stuH);
+      for (let gi = 0; gi <= 4; gi++) {
+        const val = (maxSubjNet * gi) / 4;
+        const gy = plotY + plotH - (gi / 4) * plotH;
+        ctx1.strokeStyle = '#e2e8f0';
+        ctx1.lineWidth = 1;
+        ctx1.beginPath();
+        ctx1.moveTo(plotX, gy);
+        ctx1.lineTo(plotX + plotW, gy);
+        ctx1.stroke();
+        ctx1.fillStyle = '#64748b';
+        ctx1.font = '600 12px "JetBrains Mono", monospace';
+        ctx1.textAlign = 'right';
+        ctx1.fillText(val.toFixed(0), plotX - 10, gy + 4);
+      }
 
-    // Academy bar
-    ctx1.fillStyle = '#10b981';
-    ctx1.fillRect(cx + 3, plotY + plotH - avgH, barW, avgH);
+      const slotW = plotW / Math.max(1, subjBars.length);
+      const barW = Math.min(40, slotW * 0.28);
+      subjBars.forEach((sb, idx) => {
+        const cx = plotX + idx * slotW + slotW / 2;
+        const stuH = Math.max(4, (Math.max(0, sb.net) / maxSubjNet) * plotH);
+        const avgH = Math.max(4, (Math.max(0, sb.academyAvgNet) / maxSubjNet) * plotH);
 
-    // Value label above student bar
+        ctx1.fillStyle = '#1d4ed8';
+        ctx1.fillRect(cx - barW - 3, plotY + plotH - stuH, barW, stuH);
+
+        ctx1.fillStyle = '#10b981';
+        ctx1.fillRect(cx + 3, plotY + plotH - avgH, barW, avgH);
+
+        ctx1.fillStyle = '#0f172a';
+        ctx1.font = '800 12.5px "JetBrains Mono", monospace';
+        ctx1.textAlign = 'center';
+        ctx1.fillText(sb.net.toFixed(1), cx - barW / 2 - 3, plotY + plotH - stuH - 7);
+
+        ctx1.fillStyle = '#334155';
+        ctx1.font = '700 12px "DM Sans", sans-serif';
+        ctx1.fillText(sb.subject.slice(0, 14), cx, plotY + plotH + 22);
+      });
+    }
+  } else {
+    ctx1.fillStyle = '#1d4ed8';
+    ctx1.fillRect(82, chartBoxY + 18, 18, 12);
     ctx1.fillStyle = '#0f172a';
-    ctx1.font = '800 13px "JetBrains Mono", monospace';
-    ctx1.textAlign = 'center';
-    ctx1.fillText(pt.studentNet.toFixed(1), cx - barW / 2 - 3, plotY + plotH - stuH - 8);
+    ctx1.font = '700 14px "DM Sans", sans-serif';
+    ctx1.fillText('Öğrenci Neti', 108, chartBoxY + 29);
 
-    // X label
-    ctx1.fillStyle = pt.isCurrent ? '#0f172a' : '#475569';
-    ctx1.font = pt.isCurrent ? '800 13px "DM Sans", sans-serif' : '600 12.5px "DM Sans", sans-serif';
-    ctx1.fillText(pt.label.slice(0, 26), cx, plotY + plotH + 22);
-  });
+    ctx1.fillStyle = '#10b981';
+    ctx1.fillRect(240, chartBoxY + 18, 18, 12);
+    ctx1.fillStyle = '#0f172a';
+    ctx1.fillText('Kurum Ortalaması', 266, chartBoxY + 29);
+
+    const maxChartNet = Math.max(
+      10,
+      report.metrics.totalQuestions,
+      ...report.trendSeries.map((t) => Math.max(t.studentNet, t.academyAvgNet))
+    );
+
+    for (let gi = 0; gi <= 4; gi++) {
+      const val = (maxChartNet * gi) / 4;
+      const gy = plotY + plotH - (gi / 4) * plotH;
+      ctx1.strokeStyle = '#e2e8f0';
+      ctx1.lineWidth = 1;
+      ctx1.beginPath();
+      ctx1.moveTo(plotX, gy);
+      ctx1.lineTo(plotX + plotW, gy);
+      ctx1.stroke();
+
+      ctx1.fillStyle = '#64748b';
+      ctx1.font = '600 12.5px "JetBrains Mono", monospace';
+      ctx1.textAlign = 'right';
+      ctx1.fillText(val.toFixed(0), plotX - 12, gy + 4);
+    }
+
+    const count = Math.max(1, report.trendSeries.length);
+    const slotW = plotW / count;
+    const barW = Math.min(44, slotW * 0.28);
+
+    report.trendSeries.forEach((pt, idx) => {
+      const cx = plotX + idx * slotW + slotW / 2;
+      const stuH = Math.max(4, (pt.studentNet / maxChartNet) * plotH);
+      const avgH = Math.max(4, (pt.academyAvgNet / maxChartNet) * plotH);
+
+      ctx1.fillStyle = pt.isCurrent ? '#0f172a' : '#1d4ed8';
+      ctx1.fillRect(cx - barW - 3, plotY + plotH - stuH, barW, stuH);
+
+      ctx1.fillStyle = '#10b981';
+      ctx1.fillRect(cx + 3, plotY + plotH - avgH, barW, avgH);
+
+      ctx1.fillStyle = '#0f172a';
+      ctx1.font = '800 13px "JetBrains Mono", monospace';
+      ctx1.textAlign = 'center';
+      ctx1.fillText(pt.studentNet.toFixed(1), cx - barW / 2 - 3, plotY + plotH - stuH - 8);
+
+      ctx1.fillStyle = pt.isCurrent ? '#0f172a' : '#475569';
+      ctx1.font = pt.isCurrent ? '800 13px "DM Sans", sans-serif' : '600 12.5px "DM Sans", sans-serif';
+      ctx1.fillText(pt.label.slice(0, 26), cx, plotY + plotH + 22);
+    });
+  }
 
   if (hasTopicPreviewStrip) {
     const gapBoxY = chartBoxY + chartBoxH + 14;
-    const gapBoxH = 160;
+    const gapBoxH = 158;
     ctx1.fillStyle = '#fff1f2';
     ctx1.fillRect(58, gapBoxY, A4_W - 116, gapBoxH);
     ctx1.fillStyle = '#e11d48';
@@ -4865,12 +5085,12 @@ export async function generateParentInformationReportPdf(
       const col = idx % 2;
       const row = Math.floor(idx / 2);
       const tx = 76 + col * (tCardW + 16);
-      const ty = gapBoxY + 42 + row * 54;
+      const ty = gapBoxY + 42 + row * 52;
       ctx1.fillStyle = '#ffffff';
-      ctx1.fillRect(tx, ty, tCardW, 46);
+      ctx1.fillRect(tx, ty, tCardW, 44);
       ctx1.strokeStyle = '#fda4af';
       ctx1.lineWidth = 1;
-      ctx1.strokeRect(tx, ty, tCardW, 46);
+      ctx1.strokeRect(tx, ty, tCardW, 44);
 
       ctx1.fillStyle = '#0f172a';
       ctx1.font = '700 12.5px "DM Sans", sans-serif';
@@ -4881,21 +5101,19 @@ export async function generateParentInformationReportPdf(
       ctx1.fillText(
         `Hakimiyet: %${t.masteryPct} · ${t.wrong}Y ${t.blank}B · ${t.status}`,
         tx + 10,
-        ty + 36
+        ty + 35
       );
     });
   }
 
-  // Footer Page 1
+  // Clean Minimal Footer Page 1
   ctx1.fillStyle = '#0f172a';
   ctx1.fillRect(34, A4_H - 90, A4_W - 68, 56);
   ctx1.fillStyle = '#ffffff';
   ctx1.font = '700 15.5px "DM Sans", sans-serif';
   ctx1.textAlign = 'center';
   ctx1.fillText(
-    showSampleStamp
-      ? `${report.institutionName} · Kurum Kodu: ${report.institutionCode8} · VELİ BİLGİLENDİRME RAPORU · ÖRNEKTİR · Sayfa 1 / 2`
-      : `${report.institutionName} · Kurum Kodu: ${report.institutionCode8} · RESMİ VELİ BİLGİLENDİRME RAPORU · Sayfa 1 / 2`,
+    `${report.institutionName} · ${report.examTitle}${report.publisherName ? ` · ${report.publisherName}` : ''} · Sayfa 1 / 2`,
     A4_W / 2,
     A4_H - 56
   );
@@ -4908,14 +5126,14 @@ export async function generateParentInformationReportPdf(
 
   ctx2.fillStyle = '#ffffff';
   ctx2.fillRect(0, 0, A4_W, A4_H);
-  ctx2.strokeStyle = preset.secondaryColor;
+  ctx2.strokeStyle = gradeTheme.borderColor;
   ctx2.lineWidth = 4;
   ctx2.strokeRect(34, 34, A4_W - 68, A4_H - 68);
 
   const hGrad2 = ctx2.createLinearGradient(34, 34, A4_W - 34, 120);
-  hGrad2.addColorStop(0, '#0f172a');
-  hGrad2.addColorStop(0.55, preset.secondaryColor);
-  hGrad2.addColorStop(1, '#047857');
+  hGrad2.addColorStop(0, gradeTheme.headerStart);
+  hGrad2.addColorStop(0.55, gradeTheme.headerMid);
+  hGrad2.addColorStop(1, gradeTheme.isLgs ? gradeTheme.headerEnd : '#047857');
   ctx2.fillStyle = hGrad2;
   ctx2.fillRect(34, 34, A4_W - 68, 86);
   drawAcademyCrestCanvas(ctx2, 88, 77, 28, preset);
@@ -4924,7 +5142,7 @@ export async function generateParentInformationReportPdf(
   ctx2.fillStyle = '#ffffff';
   ctx2.font = '800 23px "Plus Jakarta Sans", sans-serif';
   ctx2.fillText(
-    `${report.studentName.toUpperCase()} — KONU EKSİKLERİ, ETÜT VE VELİ REHBERİ`,
+    `${report.studentName.toUpperCase()} — KONU EKSİKLERİ VE VELİ REHBERİ`,
     134,
     72,
     A4_W - 190
@@ -4932,7 +5150,7 @@ export async function generateParentInformationReportPdf(
   ctx2.fillStyle = '#fde68a';
   ctx2.font = '700 14.5px "JetBrains Mono", monospace';
   ctx2.fillText(
-    `Öğrenci No: ${report.studentNumber} · ${report.gradeShortLabel} · ${report.classroom} · Kurum: ${report.institutionCode8}`,
+    `${report.institutionName} · ${report.examTitle} · ${report.gradeShortLabel} (${report.classroom})`,
     134,
     100,
     A4_W - 190
@@ -4954,7 +5172,7 @@ export async function generateParentInformationReportPdf(
   tHeaders.forEach((h, idx) => {
     const isNum = idx >= 3 && idx <= 5;
     ctx2.textAlign = isNum ? 'right' : 'left';
-    const tx = isNum ? tCols[idx + 1] - 10 : idx === 6 || idx === 7 ? tCols[idx] + 10 : tCols[idx] + 10;
+    const tx = isNum ? tCols[idx + 1] - 10 : tCols[idx] + 10;
     ctx2.fillText(h, tx, y2 + 23);
   });
   y2 += 36;
@@ -5035,7 +5253,6 @@ export async function generateParentInformationReportPdf(
   const colW = (A4_W - 116 - 24) / 2;
   const midH = 390;
 
-  // Left card: Zorluk & Hata Profili
   ctx2.fillStyle = '#eff6ff';
   ctx2.fillRect(58, midY, colW, midH);
   ctx2.strokeStyle = '#3b82f6';
@@ -5082,7 +5299,6 @@ export async function generateParentInformationReportPdf(
     ctx2.fillText(`${er.count} soru (%${er.pct})`, 58 + colW - 22, ey);
   });
 
-  // Right card: Bir Sonraki Etüt Tarihi & Evde Destek Planı
   const rightCardX = 58 + colW + 24;
   ctx2.fillStyle = '#ecfdf5';
   ctx2.fillRect(rightCardX, midY, colW, midH);
@@ -5095,7 +5311,6 @@ export async function generateParentInformationReportPdf(
   ctx2.font = '800 18px "Plus Jakarta Sans", sans-serif';
   ctx2.fillText('5. ETÜT TAKVİMİ VE EVDE DESTEK PLANI', rightCardX + 20, midY + 34);
 
-  // Highlighted next study box
   ctx2.fillStyle = '#ffffff';
   ctx2.fillRect(rightCardX + 18, midY + 50, colW - 36, 76);
   ctx2.strokeStyle = '#10b981';
@@ -5104,7 +5319,7 @@ export async function generateParentInformationReportPdf(
 
   ctx2.fillStyle = '#047857';
   ctx2.font = '800 13.5px "DM Sans", sans-serif';
-  ctx2.fillText('BİR SONRAKİ ETÜT / TELAFİ RANDEVUSU:', rightCardX + 32, midY + 74);
+  ctx2.fillText('ETÜT / TELAFİ PLANLAMASI:', rightCardX + 32, midY + 74);
   ctx2.fillStyle = '#0f172a';
   ctx2.font = '700 14px "DM Sans", sans-serif';
   const etutLines = wrapTextLines(ctx2, report.nextStudySession.summaryLine, colW - 64).slice(0, 2);
@@ -5135,12 +5350,12 @@ export async function generateParentInformationReportPdf(
   const noteH = 380;
   ctx2.fillStyle = '#f8fafc';
   ctx2.fillRect(58, noteY, A4_W - 116, noteH);
-  ctx2.strokeStyle = preset.primaryColor;
+  ctx2.strokeStyle = gradeTheme.borderColor;
   ctx2.lineWidth = 2.5;
   ctx2.strokeRect(58, noteY, A4_W - 116, noteH);
 
   ctx2.textAlign = 'left';
-  ctx2.fillStyle = preset.secondaryColor;
+  ctx2.fillStyle = gradeTheme.headerMid;
   ctx2.font = '800 19px "Plus Jakarta Sans", sans-serif';
   ctx2.fillText('6. VELİYE ÖZEL AKADEMİK DEĞERLENDİRME VE BİLGİLENDİRME NOTU', 80, noteY + 38);
 
@@ -5161,40 +5376,34 @@ export async function generateParentInformationReportPdf(
     ny += 6;
   }
 
-  // Bottom 3D Signature & Institutional Footer
-  const sigY = 1390;
+  // Subtle Bottom Area: Kurum + Deneme Adı + QR + Compact Short Signature
+  const sigY = 1395;
   ctx2.textAlign = 'left';
-  ctx2.fillStyle = preset.secondaryColor;
-  ctx2.font = '800 20px "Plus Jakarta Sans", sans-serif';
-  ctx2.fillText(
-    showSampleStamp ? 'VELİ BİLGİLENDİRME BELGESİ · ÖRNEKTİR' : 'RESMİ VELİ BİLGİLENDİRME BELGESİ',
-    64,
-    sigY + 42
-  );
+  ctx2.fillStyle = gradeTheme.headerMid;
+  ctx2.font = '700 18px "Plus Jakarta Sans", sans-serif';
+  ctx2.fillText(`${report.institutionName}`, 64, sigY + 38);
   ctx2.fillStyle = '#475569';
-  ctx2.font = '600 15.5px "DM Sans", sans-serif';
+  ctx2.font = '600 15px "DM Sans", sans-serif';
   ctx2.fillText(
-    `${report.institutionName} · Kurum Kodu: ${report.institutionCode8} · ${cover.securityNotice}`,
+    `${report.examTitle}${report.publisherName ? ` · ${report.publisherName}` : ''} · ${report.examDate}`,
     64,
-    sigY + 72
+    sigY + 66
   );
 
-  await drawQrBadgeOnCanvas(ctx2, A4_W - 510, sigY - 8, 90, qrCodeDataUrl, 'Dijital Karne');
+  await drawQrBadgeOnCanvas(ctx2, A4_W - 430, sigY - 8, 86, qrCodeDataUrl, 'Optik Analiz QR');
 
-  draw3DFurkanSignature(ctx2, A4_W - 360, sigY - 8, '#0f172a', '#f59e0b');
+  draw3DFurkanSignature(ctx2, A4_W - 235, sigY + 4, '#0f172a', '#f59e0b', 0.52);
   ctx2.textAlign = 'center';
-  ctx2.fillStyle = '#0f172a';
-  ctx2.font = '800 19px "Plus Jakarta Sans", sans-serif';
-  ctx2.fillText(`${cover.signatureName} (${cover.signatureTitle})`, A4_W - 240, sigY + 108);
+  ctx2.fillStyle = '#475569';
+  ctx2.font = '700 14px "DM Sans", sans-serif';
+  ctx2.fillText(shortSig, A4_W - 170, sigY + 76);
 
   ctx2.fillStyle = '#0f172a';
   ctx2.fillRect(34, A4_H - 90, A4_W - 68, 56);
   ctx2.fillStyle = '#ffffff';
   ctx2.font = '700 15.5px "DM Sans", sans-serif';
   ctx2.fillText(
-    showSampleStamp
-      ? `${report.institutionName} · Kurum Kodu: ${report.institutionCode8} · VELİ BİLGİLENDİRME RAPORU · ÖRNEKTİR · Sayfa 2 / 2`
-      : `${report.institutionName} · Kurum Kodu: ${report.institutionCode8} · RESMİ VELİ BİLGİLENDİRME RAPORU · Sayfa 2 / 2`,
+    `${report.institutionName} · ${report.examTitle}${report.publisherName ? ` · ${report.publisherName}` : ''} · Sayfa 2 / 2`,
     A4_W / 2,
     A4_H - 56
   );
@@ -6380,7 +6589,7 @@ export async function generateKurumPuanListesiPdf(params: {
       y += boxH + 18;
     }
 
-    draw3DFurkanSignature(ctx, A4_W - 310, A4_H - 135, '#0f172a', preset.goldColor);
+    draw3DFurkanSignature(ctx, A4_W - 210, A4_H - 115, '#0f172a', preset.goldColor, 0.48);
     ctx.textAlign = 'left';
     ctx.fillStyle = '#475569';
     ctx.font = '700 14px "DM Sans", sans-serif';
@@ -6793,9 +7002,38 @@ export async function generateBulkKarneAndParentZip(params: {
     ''
   ).toLocaleLowerCase('tr-TR');
 
+  const gradeGroupsMap = new Map<string, InstitutionRosterStudent[]>();
+  targetRoster.forEach((row) => {
+    const gid = row.gradeId || gradeProfile.id;
+    const arr = gradeGroupsMap.get(gid) ?? [];
+    arr.push(row);
+    gradeGroupsMap.set(gid, arr);
+  });
+  const gradeRankLookup = new Map<string, { gradeRank: number; gradeSize: number; gradePercentile: number }>();
+  gradeGroupsMap.forEach((groupRows) => {
+    const sortedGroup = [...groupRows].sort((a, b) => b.score - a.score || b.net - a.net);
+    const gSize = Math.max(1, sortedGroup.length);
+    sortedGroup.forEach((row, gIdx) => {
+      const gRank = gIdx + 1;
+      const gPct = gSize > 1
+        ? Number(Math.max(0.5, Math.min(99.5, (gRank / gSize) * 100)).toFixed(1))
+        : Number(Math.max(1, Math.min(99, 100 - ((Math.max(0, row.score - 100) / 400) * 95))).toFixed(1));
+      gradeRankLookup.set(row.key || row.studentId, {
+        gradeRank: gRank,
+        gradeSize: gSize,
+        gradePercentile: gPct,
+      });
+    });
+  });
+
   for (let i = 0; i < targetRoster.length; i++) {
     const stu = targetRoster[i];
     onProgress?.(i + 1, targetRoster.length, stu.studentName);
+    const gPos = gradeRankLookup.get(stu.key || stu.studentId) ?? {
+      gradeRank: stu.classRank,
+      gradeSize: stu.classSize,
+      gradePercentile: 10,
+    };
 
     const isActiveLiveMatch =
       hasLiveAnalysis &&
@@ -6810,6 +7048,10 @@ export async function generateBulkKarneAndParentZip(params: {
         academyRank: stu.academyRank,
         academySize: Math.max(1, targetRoster.length),
         academyAvgScore: summary.institutionAvgScore || activeAnalysis.academyAvgScore,
+        gradeRank: gPos.gradeRank,
+        gradeSize: gPos.gradeSize,
+        gradePercentile: gPos.gradePercentile,
+        percentile: gPos.gradePercentile,
         classRank: stu.classRank,
         classSize: stu.classSize,
         publisherName: stu.publisherName || publisherName || activeAnalysis.publisherName,
@@ -6826,6 +7068,10 @@ export async function generateBulkKarneAndParentZip(params: {
         academyRank: stu.academyRank,
         academySize: Math.max(1, targetRoster.length),
         academyAvgScore: summary.institutionAvgScore || synthetic.academyAvgScore,
+        gradeRank: gPos.gradeRank,
+        gradeSize: gPos.gradeSize,
+        gradePercentile: gPos.gradePercentile,
+        percentile: gPos.gradePercentile,
         classRank: stu.classRank,
         classSize: stu.classSize,
         publisherName: stu.publisherName || publisherName || synthetic.publisherName,
@@ -6840,7 +7086,7 @@ export async function generateBulkKarneAndParentZip(params: {
         const ratio = stu.successPct / 100;
         const c = Math.round(subQ * ratio);
         const w = Math.max(0, subQ - c);
-        const net = Number(Math.max(0, c - w / gradeProfile.penaltyDivisor).toFixed(2));
+        const net = Number(Math.max(0, c - (gradeProfile.penaltyDivisor > 0 ? w / gradeProfile.penaltyDivisor : 0)).toFixed(2));
         return {
           subject: sub.name,
           total: subQ,
@@ -6872,6 +7118,10 @@ export async function generateBulkKarneAndParentZip(params: {
         academyRank: stu.academyRank,
         academySize: Math.max(1, targetRoster.length),
         academyAvgScore: summary.institutionAvgScore || stu.score,
+        gradeRank: gPos.gradeRank,
+        gradeSize: gPos.gradeSize,
+        gradePercentile: gPos.gradePercentile,
+        percentile: gPos.gradePercentile,
         classRank: stu.classRank,
         classSize: stu.classSize,
         publisherName: stu.publisherName || publisherName,
@@ -6887,14 +7137,23 @@ export async function generateBulkKarneAndParentZip(params: {
       isSampleDemo: false,
     };
 
+    const qDetails = studentAnalysis.questionDetails ?? [];
+    const encodedStuAns = qDetails.map((q) => q.studentAnswer || '-').join('');
+    const encodedKeyAns = qDetails.map((q) => q.correctAnswer || '-').join('');
+
     const digitalUrl = buildStudentDigitalKarneUrl({
       institutionCode8,
-      gradeId: gradeProfile.id,
+      gradeId: stu.gradeId || gradeProfile.id,
       studentNumber: stu.studentNumber8,
       studentName: stu.studentName,
       classroom: stu.classroom,
       baseUrl: qrBaseUrl,
       isSampleDemo: false,
+      studentAnswers: encodedStuAns,
+      answerKey: encodedKeyAns,
+      bookletCode: stuCover.bookletCode,
+      examTitle: stuCover.examTitle,
+      penaltyDivisor: studentAnalysis.penaltyDivisor ?? gradeProfile.penaltyDivisor,
     });
 
     let qrDataUrlForStu: string | undefined;
@@ -6903,7 +7162,7 @@ export async function generateBulkKarneAndParentZip(params: {
         qrDataUrlForStu = await QRCode.toDataURL(digitalUrl, {
           width: 240,
           margin: 1,
-          errorCorrectionLevel: 'M',
+          errorCorrectionLevel: digitalUrl.length > 180 ? 'L' : 'M',
         });
       } catch {
         qrDataUrlForStu = undefined;

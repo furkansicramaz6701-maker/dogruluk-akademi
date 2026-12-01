@@ -71,6 +71,9 @@ export interface ParentReportData {
     academyRank: number;
     academySize: number;
     academyAvgScore: number;
+    gradeRank: number;
+    gradeSize: number;
+    gradePercentile: number;
     classRank: number;
     classSize: number;
     classAvgScore: number;
@@ -82,6 +85,7 @@ export interface ParentReportData {
     netDelta: number;
     scoreDelta: number;
   };
+  isSingleExam: boolean;
   publisherName?: string;
   subjectRows: ParentReportSubjectRow[];
   trendSeries: GrowthCheckpointPoint[];
@@ -417,8 +421,17 @@ export function buildParentInformationReportData(params: {
 
   const resolvedAcademySize = hasLiveAnalysis ? Math.max(1, analysis.academySize || 1) : 0;
   const resolvedClassSize = hasLiveAnalysis ? Math.max(1, analysis.classSize || 1) : 0;
+  const resolvedGradeSize = hasLiveAnalysis
+    ? Math.max(resolvedClassSize || 1, analysis.gradeSize || resolvedClassSize || 1)
+    : 0;
   const resolvedAcademyRank = hasLiveAnalysis ? Math.max(1, analysis.academyRank || 1) : 0;
   const resolvedClassRank = hasLiveAnalysis ? Math.max(1, analysis.classRank || 1) : 0;
+  const resolvedGradeRank = hasLiveAnalysis
+    ? Math.max(1, analysis.gradeRank || resolvedClassRank || 1)
+    : 0;
+  const resolvedGradePercentile = hasLiveAnalysis
+    ? Number((analysis.gradePercentile ?? analysis.percentile ?? 50).toFixed(1))
+    : 0;
   const resolvedAcademyAvgScore = hasLiveAnalysis
     ? Number((analysis.academyAvgScore ?? estimatedScore).toFixed(1))
     : 0;
@@ -426,26 +439,30 @@ export function buildParentInformationReportData(params: {
     ? Number((analysis.classAvgScore ?? estimatedScore).toFixed(1))
     : 0;
 
+  const isSingleExam = completedCheckpoints.length <= 1;
+
   const rankHighlightClause =
     resolvedAcademySize > 1
-      ? ` Kurum sıralamasında ${resolvedAcademyRank}/${resolvedAcademySize}., sınıf sıralamasında ${resolvedClassRank}/${resolvedClassSize}. sıradadır.`
-      : '';
+      ? ` Kurum genelinde ${resolvedAcademyRank}. / ${resolvedAcademySize} katılımcı, ${effectiveProfile.shortLabel} bazında ${resolvedGradeRank}. / ${resolvedGradeSize} (%${resolvedGradePercentile.toFixed(1)} dilim) ve ${classroom} şubesinde ${resolvedClassRank}. / ${resolvedClassSize}. sıradadır.`
+      : ` ${effectiveProfile.shortLabel} (${classroom}) yüzdelik dilimi %${resolvedGradePercentile.toFixed(1)} olarak hesaplanmıştır.`;
 
   const fallbackNote = isOpenEndedMode
     ? `Sayın Velimiz, ${rawStudentName} (${effectiveProfile.shortLabel} · ${classroom}) için yapılan 10 soruluk açık uçlu yazılı değerlendirmede ${estimatedScore} / ${maxScore} puan (%${successPct}) elde edilmiştir. ${openEndedAnalysis?.overallFeedback || ''}`
     : hasLiveAnalysis
-      ? isSingleSubject
-        ? `Sayın Velimiz, ${rawStudentName} (${effectiveProfile.shortLabel} · ${classroom}) ${examTitle} (${strongestSubject} · ${totalQuestions} soru) değerlendirmesinde ${totalCorrect} doğru, ${totalWrong} yanlış, ${totalBlank} boş ile ${totalNet.toFixed(2)} net ve ${estimatedScore.toFixed(1)} puan (%${successPct} başarı) elde etmiştir.${rankHighlightClause} Öncelikli konu eksikleri: ${weakTopicNames || 'temel konu tekrarı'}.`
-        : `Sayın Velimiz, ${rawStudentName} (${effectiveProfile.shortLabel} · ${classroom}) ${examTitle} değerlendirmesinde ${totalQuestions} soruda ${totalNet.toFixed(2)} net ve ${estimatedScore.toFixed(1)} puan (%${successPct} başarı) ile "${developmentStatus}" düzeyindedir.${rankHighlightClause} En güçlü alan ${strongestSubject} olurken; ${weakestSubject} alanında ${weakTopicNames || 'kazanım tekrarları'} ile hedeflenen ${growthData.summary.targetNet.toFixed(1)} net seviyesine ulaşması planlanmıştır.`
+      ? isSingleSubject || isSingleExam
+        ? `Sayın Velimiz, ${rawStudentName} (${effectiveProfile.shortLabel} · ${classroom}) ${examTitle} değerlendirmesinde ${totalQuestions} soruda ${totalCorrect} doğru, ${totalWrong} yanlış, ${totalBlank} boş ile ${totalNet.toFixed(2)} net ve ${estimatedScore.toFixed(1)} puan (%${successPct} başarı) elde etmiştir.${rankHighlightClause} Öne çıkan ders ${strongestSubject} olurken, öncelikli tekrar alanları: ${weakTopicNames || weakestSubject}.`
+        : `Sayın Velimiz, ${rawStudentName} (${effectiveProfile.shortLabel} · ${classroom}) ${examTitle} değerlendirmesinde ${totalQuestions} soruda ${totalNet.toFixed(2)} net ve ${estimatedScore.toFixed(1)} puan (%${successPct} başarı) ile "${developmentStatus}" düzeyindedir.${rankHighlightClause} En güçlü alan ${strongestSubject}; ${weakestSubject} alanında ${weakTopicNames || 'kazanım tekrarları'} önceliklendirilmiştir.`
       : `Sayın Velimiz, ${rawStudentName} (${effectiveProfile.shortLabel} · ${classroom}) için ${institutionName} bünyesinde henüz sınav değerlendirmesi yapılmamıştır (0.00 Net · 0.0 Puan). Deneme optik okuması yapıldığında güncel veriler bu raporda yer alacaktır.`;
 
   const homeActionPlan: string[] =
     hasLiveAnalysis || isOpenEndedMode
       ? [
           `Öncelikli Konu Telafisi: ${weakTopicNames || weakestSubject} konularında haftada en az 20 çözümlü soru tekrarı yapılmalıdır.`,
-          `Güçlü Alanın Korunması: ${strongestSubject} dersindeki %${sortedSubjects[0]?.accuracyPct ?? successPct} başarı hızını korumak için rutin soru pratiği ekleyin.`,
+          `Güçlü Alanın Korunması: ${strongestSubject} dersindeki %${sortedSubjects[0]?.accuracyPct ?? successPct} başarıyı korumak için düzenli soru çözümü ekleyin.`,
           `Yanlış ve Boş Analizi: Bu sınavdaki ${totalWrong} yanlış ve ${totalBlank} boş sorunun çözüm adımlarını öğretmen veya video çözümü ile deftere işleyin.`,
-          `Kurum ve Sınıf Hedef Takibi: ${nextStudySession.summaryLine} planı doğrultusunda mevcut ${totalNet.toFixed(1)} net düzeyini ${growthData.summary.targetNet.toFixed(1)} net hedefine taşımaya odaklanın.`,
+          isSingleExam
+            ? `Sınav Stratejisi & Takip: ${nextStudySession.summaryLine} planı doğrultusunda ${weakestSubject} odaklı haftalık tekrarlarla net istikrarını güçlendirin.`
+            : `Kurum ve Sınıf Sıra Takibi: ${nextStudySession.summaryLine} planı doğrultusunda ${weakestSubject} telafisiyle bir sonraki sınavda üst sıraları hedefleyin.`,
         ]
       : [
           'Deneme Optik Okuma: Öğrencinin optik kağıdı veya çoklu sınav görseli yüklendiğinde kişiselleştirilmiş konu telafi planı otomatik oluşturulur.',
@@ -488,10 +505,13 @@ export function buildParentInformationReportData(params: {
       academyRank: resolvedAcademyRank,
       academySize: resolvedAcademySize,
       academyAvgScore: resolvedAcademyAvgScore,
+      gradeRank: resolvedGradeRank,
+      gradeSize: resolvedGradeSize,
+      gradePercentile: resolvedGradePercentile,
       classRank: resolvedClassRank,
       classSize: resolvedClassSize,
       classAvgScore: resolvedClassAvgScore,
-      percentile: hasLiveAnalysis ? analysis.percentile ?? 50 : 0,
+      percentile: resolvedGradePercentile,
       projectedNet: hasLiveAnalysis ? Number((analysis.projectedNet || growthData.summary.targetNet).toFixed(1)) : 0,
       projectedScore: hasLiveAnalysis ? Number((analysis.projectedScore || growthData.summary.targetScore).toFixed(1)) : 0,
       targetNet: growthData.summary.targetNet,
@@ -499,6 +519,7 @@ export function buildParentInformationReportData(params: {
       netDelta,
       scoreDelta,
     },
+    isSingleExam,
     subjectRows,
     trendSeries: growthData.checkpoints,
     prioritizedTopics,

@@ -1192,7 +1192,7 @@ export function ExamGeneratorView({
               {onChangePenaltyDivisor && (
                 <label className="block text-xs font-semibold sm:col-span-2 lg:col-span-4">
                   <span style={{ color: 'var(--text-secondary)' }}>
-                    Doğru-Yanlış Götürme Ayarı (3., 4., 5. Sınıf & Tüm Düzeyler)
+                    Doğru-Yanlış Götürme Ayarı (3–7. Sınıf &amp; LGS)
                   </span>
                   <select
                     data-testid="generator-penalty-select"
@@ -1202,8 +1202,8 @@ export function ExamGeneratorView({
                     }
                     className="mt-1 w-full rounded-lg px-2.5 py-2 text-xs surface-alt font-semibold"
                   >
-                    <option value={0}>Yanlış Doğruyu Götürmez (Net = Doğru · 3–5. Sınıf Seçeneği)</option>
-                    <option value={3}>3 Yanlış 1 Doğruyu Götürür (Ortaokul / İlkokul / LGS)</option>
+                    <option value={0}>Yanlış Doğruyu Götürmez (Net = Doğru · 3–7. Sınıf Seçeneği)</option>
+                    <option value={3}>3 Yanlış 1 Doğruyu Götürür (8. Sınıf LGS)</option>
                     <option value={4}>4 Yanlış 1 Doğruyu Götürür (Lise / YKS)</option>
                   </select>
                 </label>

@@ -394,6 +394,9 @@ export interface ExamAnalysisResult {
   percentile: number;
   classRank: number;
   classSize: number;
+  gradeRank?: number;
+  gradeSize?: number;
+  gradePercentile?: number;
   academyRank: number;
   academySize: number;
   subjectMetrics: SubjectMetrics[];

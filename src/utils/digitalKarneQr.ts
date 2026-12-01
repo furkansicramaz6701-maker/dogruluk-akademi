@@ -1,4 +1,4 @@
-import { GradeLevelId } from '../types/academy';
+import { BookletCode, GradeLevelId, PenaltyDivisor } from '../types/academy';
 
 const VALID_GRADE_IDS: ReadonlySet<string> = new Set([
   '3',
@@ -12,8 +12,12 @@ const VALID_GRADE_IDS: ReadonlySet<string> = new Set([
   '11',
   '12',
   'TYT',
-  'AYT',
+  'AYT-SAY',
+  'AYT-EA',
+  'AYT-SOZ',
 ]);
+
+const VALID_BOOKLETS: ReadonlySet<string> = new Set(['A', 'B', 'C', 'D']);
 
 export interface DigitalKarneUrlParams {
   baseUrl?: string;
@@ -23,6 +27,11 @@ export interface DigitalKarneUrlParams {
   classroom?: string;
   gradeId: GradeLevelId;
   isSampleDemo?: boolean;
+  studentAnswers?: string;
+  answerKey?: string;
+  bookletCode?: BookletCode;
+  examTitle?: string;
+  penaltyDivisor?: PenaltyDivisor;
 }
 
 export interface ParsedDigitalKarneQuery {
@@ -34,6 +43,21 @@ export interface ParsedDigitalKarneQuery {
   classroom?: string;
   gradeId?: GradeLevelId;
   isSampleDemo: boolean;
+  studentAnswers?: string;
+  answerKey?: string;
+  bookletCode?: BookletCode;
+  examTitle?: string;
+  penaltyDivisor?: PenaltyDivisor;
+}
+
+export function normalizeCompactAnswerPayload(raw?: string): string | undefined {
+  const cleaned = (raw || '')
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/[^A-E\-_.*]/g, '')
+    .replace(/[_.*]/g, '-')
+    .slice(0, 140);
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 export function resolveDefaultDigitalKarneBaseUrl(): string {
@@ -89,6 +113,29 @@ export function buildStudentDigitalKarneUrl(params: DigitalKarneUrlParams): stri
     query.set('cls', cleanClassroom);
   }
 
+  if (params.bookletCode && VALID_BOOKLETS.has(params.bookletCode)) {
+    query.set('bk', params.bookletCode);
+  }
+
+  if (params.penaltyDivisor === 0 || params.penaltyDivisor === 3 || params.penaltyDivisor === 4) {
+    query.set('pn', String(params.penaltyDivisor));
+  }
+
+  const cleanExamTitle = (params.examTitle || '').trim().slice(0, 60);
+  if (cleanExamTitle) {
+    query.set('ex', cleanExamTitle);
+  }
+
+  const compactSa = normalizeCompactAnswerPayload(params.studentAnswers);
+  if (compactSa) {
+    query.set('sa', compactSa);
+  }
+
+  const compactAk = normalizeCompactAnswerPayload(params.answerKey);
+  if (compactAk) {
+    query.set('ak', compactAk);
+  }
+
   if (params.isSampleDemo) {
     query.set('sample', '1');
   }
@@ -120,8 +167,19 @@ export function parseDigitalKarneQuery(search: string): ParsedDigitalKarneQuery 
       : undefined;
     const isSampleDemo = params.get('sample') === '1';
 
+    const rawBk = (params.get('bk') || '').trim().toUpperCase();
+    const bookletCode = VALID_BOOKLETS.has(rawBk) ? (rawBk as BookletCode) : undefined;
+    const rawPn = (params.get('pn') || '').trim();
+    const penaltyDivisor =
+      rawPn === '0' || rawPn === '3' || rawPn === '4'
+        ? (Number(rawPn) as PenaltyDivisor)
+        : undefined;
+    const examTitle = (params.get('ex') || '').trim() || undefined;
+    const studentAnswers = normalizeCompactAnswerPayload(params.get('sa') || undefined);
+    const answerKey = normalizeCompactAnswerPayload(params.get('ak') || undefined);
+
     const isDigitalKarneDeepLink =
-      tab === 'reports' && Boolean(stu || inst || name || isSampleDemo);
+      tab === 'reports' && Boolean(stu || inst || name || isSampleDemo || studentAnswers || answerKey);
 
     return {
       isDigitalKarneDeepLink,
@@ -132,6 +190,11 @@ export function parseDigitalKarneQuery(search: string): ParsedDigitalKarneQuery 
       classroom: cls,
       gradeId,
       isSampleDemo,
+      studentAnswers,
+      answerKey,
+      bookletCode,
+      examTitle,
+      penaltyDivisor,
     };
   } catch {
     return {

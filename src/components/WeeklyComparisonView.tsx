@@ -672,9 +672,9 @@ export function WeeklyComparisonView({
                 }
                 className="rounded-lg px-2.5 py-1 text-xs font-bold surface-alt"
               >
-                <option value={0}>Götürmesiz (Net = Doğru · 3–5. Sınıf)</option>
-                <option value={3}>3 Yanlış = 1 Doğru</option>
-                <option value={4}>4 Yanlış = 1 Doğru</option>
+                <option value={0}>Götürmesiz (Net = Doğru · 3–7. Sınıf)</option>
+                <option value={3}>3 Yanlış = 1 Doğru (8. Sınıf LGS)</option>
+                <option value={4}>4 Yanlış = 1 Doğru (Lise / YKS)</option>
               </select>
             )}
           </div>

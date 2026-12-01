@@ -198,6 +198,7 @@ export function ReportsAnalysisView({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewPages, setPreviewPages] = useState<string[]>([]);
   const [previewFilename, setPreviewFilename] = useState<string>('Veli-Bilgilendirme-Raporu.pdf');
+  const [opticalKeyFilter, setOpticalKeyFilter] = useState<'all' | 'wrong' | 'blank'>('all');
   const previewRequestIdRef = useRef(0);
 
   const effectiveInstitutionName = institutionName || cover.academyName;
@@ -205,6 +206,34 @@ export function ReportsAnalysisView({
   const effectivePublisherName = (analysis.publisherName || publisherName || '').trim();
   const logoPreset = getLogoPreset(cover.logoStyleId);
   const safeExamTitle = sanitizeExamLabelForGrade(analysis.examTitle, gradeProfile);
+  const isLgsGrade = gradeProfile.id === '7' || gradeProfile.id === '8';
+  const resolvedGradePercentile = Number(
+    (analysis.gradePercentile ?? analysis.percentile ?? 50).toFixed(1)
+  );
+  const resolvedGradeRank = analysis.gradeRank ?? analysis.classRank;
+  const resolvedGradeSize = analysis.gradeSize ?? analysis.classSize;
+
+  const lgsSectionSummary = useMemo(() => {
+    if (!isLgsGrade || !hasLiveAnalysis) return null;
+    const isSayisalSubject = (name: string) => {
+      const n = name.toLocaleLowerCase('tr-TR');
+      return n.includes('mat') || n.includes('fen');
+    };
+    const sozel = { total: 0, correct: 0, wrong: 0, blank: 0, net: 0 };
+    const sayisal = { total: 0, correct: 0, wrong: 0, blank: 0, net: 0 };
+    analysis.subjectMetrics.forEach((m) => {
+      const target = isSayisalSubject(m.subject) ? sayisal : sozel;
+      target.total += m.total;
+      target.correct += m.correct;
+      target.wrong += m.wrong;
+      target.blank += m.blank;
+      target.net += m.net;
+    });
+    return {
+      sozel: { ...sozel, net: Number(sozel.net.toFixed(2)) },
+      sayisal: { ...sayisal, net: Number(sayisal.net.toFixed(2)) },
+    };
+  }, [isLgsGrade, hasLiveAnalysis, analysis.subjectMetrics]);
 
   const institutionScoreSummary = useMemo(
     () =>
@@ -300,6 +329,22 @@ export function ReportsAnalysisView({
     [analysis, gradeProfile]
   );
 
+  const encodedQrStudentAnswers = useMemo(
+    () =>
+      hasLiveAnalysis && analysis.questionDetails.length > 0
+        ? analysis.questionDetails.map((q) => q.studentAnswer || '-').join('')
+        : '',
+    [hasLiveAnalysis, analysis.questionDetails]
+  );
+
+  const encodedQrAnswerKey = useMemo(
+    () =>
+      hasLiveAnalysis && analysis.questionDetails.length > 0
+        ? analysis.questionDetails.map((q) => q.correctAnswer || '-').join('')
+        : '',
+    [hasLiveAnalysis, analysis.questionDetails]
+  );
+
   const digitalKarneUrl = useMemo(
     () =>
       buildStudentDigitalKarneUrl({
@@ -310,6 +355,11 @@ export function ReportsAnalysisView({
         classroom: effectiveAnalysisForTemplate.classroom,
         gradeId: gradeProfile.id,
         isSampleDemo: Boolean(cover.isSampleDemo),
+        studentAnswers: encodedQrStudentAnswers,
+        answerKey: encodedQrAnswerKey,
+        bookletCode: cover.bookletCode,
+        examTitle: safeExamTitle,
+        penaltyDivisor: analysis.penaltyDivisor,
       }),
     [
       customQrBaseUrl,
@@ -319,6 +369,11 @@ export function ReportsAnalysisView({
       effectiveAnalysisForTemplate.classroom,
       gradeProfile.id,
       cover.isSampleDemo,
+      encodedQrStudentAnswers,
+      encodedQrAnswerKey,
+      cover.bookletCode,
+      safeExamTitle,
+      analysis.penaltyDivisor,
     ]
   );
 
@@ -327,7 +382,7 @@ export function ReportsAnalysisView({
     QRCode.toDataURL(digitalKarneUrl, {
       width: 320,
       margin: 1,
-      errorCorrectionLevel: 'M',
+      errorCorrectionLevel: digitalKarneUrl.length > 180 ? 'L' : 'M',
       color: {
         dark: '#0f172a',
         light: '#ffffff',
@@ -1921,6 +1976,52 @@ Haftalık Aksiyon Planı:
         {/* 1. Genel Başarı & Net Karnesi */}
         {activeReport === 'genel-basari' && (
           <div className="space-y-5">
+            {isLgsGrade && lgsSectionSummary && (
+              <div
+                data-testid="karne-lgs-section-strip"
+                className="rounded-xl p-3.5 border grid grid-cols-1 sm:grid-cols-3 gap-3 items-center"
+                style={{
+                  borderColor: 'rgba(153, 27, 27, 0.35)',
+                  background: 'linear-gradient(135deg, rgba(153,27,27,0.08), rgba(15,23,42,0.06))',
+                }}
+              >
+                <div>
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-rose-800 dark:text-rose-300">
+                    {gradeProfile.id === '8' ? 'LGS Hazırlık Standartları' : '7. Sınıf LGS Hazırlık Formatı'}
+                  </div>
+                  <div className="text-xs font-semibold mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                    {analysis.penaltyDivisor === 3
+                      ? '3 Yanlış 1 Doğruyu Götürür'
+                      : analysis.penaltyDivisor === 0
+                        ? 'Yanlış Doğruyu Götürmez'
+                        : `${analysis.penaltyDivisor} Yanlış 1 Doğruyu Götürür`}
+                  </div>
+                </div>
+                <div className="surface-card rounded-lg px-3 py-2 border" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="text-[10px] font-bold uppercase" style={{ color: 'var(--text-secondary)' }}>
+                    Sözel Bölüm ({lgsSectionSummary.sozel.total} Soru)
+                  </div>
+                  <div className="text-sm font-mono-num font-extrabold">
+                    {lgsSectionSummary.sozel.net.toFixed(2)} Net{' '}
+                    <span className="text-[11px] font-normal" style={{ color: 'var(--text-secondary)' }}>
+                      ({lgsSectionSummary.sozel.correct}D · {lgsSectionSummary.sozel.wrong}Y · {lgsSectionSummary.sozel.blank}B)
+                    </span>
+                  </div>
+                </div>
+                <div className="surface-card rounded-lg px-3 py-2 border" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="text-[10px] font-bold uppercase" style={{ color: 'var(--text-secondary)' }}>
+                    Sayısal Bölüm ({lgsSectionSummary.sayisal.total} Soru)
+                  </div>
+                  <div className="text-sm font-mono-num font-extrabold">
+                    {lgsSectionSummary.sayisal.net.toFixed(2)} Net{' '}
+                    <span className="text-[11px] font-normal" style={{ color: 'var(--text-secondary)' }}>
+                      ({lgsSectionSummary.sayisal.correct}D · {lgsSectionSummary.sayisal.wrong}Y · {lgsSectionSummary.sayisal.blank}B)
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div className="surface-alt rounded-lg p-3.5" data-testid="karne-kpi-net">
                 <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
@@ -1935,13 +2036,13 @@ Haftalık Aksiyon Planı:
               </div>
               <div className="surface-alt rounded-lg p-3.5" data-testid="karne-kpi-kurum-score">
                 <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  Kurum Puanı
+                  Puan
                 </div>
                 <div className="text-2xl font-display font-extrabold font-mono-num mt-1" style={{ color: 'var(--accent-primary)' }}>
                   {analysis.estimatedScore.toFixed(1)}
                 </div>
                 <div className="text-[11px] font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
-                  Kurum Ort: {(analysis.academyAvgScore ?? analysis.estimatedScore).toFixed(1)} Puan
+                  Azami {analysis.maxScore} · Kurum Ort: {(analysis.academyAvgScore ?? analysis.estimatedScore).toFixed(1)}
                 </div>
               </div>
               <div
@@ -1960,13 +2061,7 @@ Haftalık Aksiyon Planı:
                   {analysis.academyRank}. / {analysis.academySize}
                 </div>
                 <div className="text-[11px] font-semibold mt-1" style={{ color: analysis.academyRank <= 3 ? '#b45309' : 'var(--text-secondary)' }}>
-                  {analysis.academyRank === 1
-                    ? 'Kurum 1.si'
-                    : analysis.academyRank === 2
-                      ? 'Kurum 2.si'
-                      : analysis.academyRank === 3
-                        ? 'Kurum 3.sü'
-                        : `${effectiveInstitutionName} Geneli`}
+                  {analysis.academySize} Katılımcı (Tüm Sınıflar)
                 </div>
               </div>
               <div
@@ -1979,13 +2074,13 @@ Haftalık Aksiyon Planı:
                 data-testid="karne-kpi-class-rank"
               >
                 <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  Sınıf Sırası ({analysis.classroom})
+                  Sınıf Sırası ({analysis.classroom}) &amp; Dilim
                 </div>
                 <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
                   {analysis.classRank}. / {analysis.classSize}
                 </div>
                 <div className="text-[11px] font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
-                  Sınıf Puan Ort: {(analysis.classAvgScore ?? analysis.estimatedScore).toFixed(1)}
+                  {gradeProfile.shortLabel}: {resolvedGradeRank}. / {resolvedGradeSize} · Yüzdelik Dilim: %{resolvedGradePercentile.toFixed(1)}
                 </div>
               </div>
             </div>
@@ -2174,7 +2269,7 @@ Haftalık Aksiyon Planı:
               </div>
               <div className="surface-alt rounded-lg p-4">
                 <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  Kurum Sıralaması &amp; Kurum Puanı
+                  Kurum Sıralaması (Tüm Sınıflar)
                 </div>
                 <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
                   {analysis.academyRank}. / {analysis.academySize}
@@ -2185,13 +2280,13 @@ Haftalık Aksiyon Planı:
               </div>
               <div className="surface-alt rounded-lg p-4">
                 <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                  Kurum Puanı &amp; Yüzdelik Dilim
+                  Puan &amp; Sınıf Yüzdelik Dilimi
                 </div>
                 <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
                   {analysis.estimatedScore.toFixed(1)} Puan
                 </div>
                 <div className="text-xs font-mono-num mt-1" style={{ color: 'var(--text-secondary)' }}>
-                  Tahmini Dilim: %{(100 - analysis.percentile).toFixed(1)}
+                  {gradeProfile.shortLabel}: {resolvedGradeRank}. / {resolvedGradeSize} · Yüzdelik Dilim: %{resolvedGradePercentile.toFixed(1)}
                 </div>
               </div>
             </div>
@@ -2405,100 +2500,125 @@ Haftalık Aksiyon Planı:
           </div>
         )}
 
-        {/* 3. Gelişim Trendi & Tahmini Puan Projeksiyonu */}
+        {/* 3. Güncel Sınav Özeti & Gelişim Analizi */}
         {activeDetail === 'gelisim-projeksiyon' && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Güncel Puan</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Puan</div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1" style={{ color: 'var(--accent-primary)' }}>
                   {analysis.estimatedScore.toFixed(1)}
                 </div>
               </div>
               <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Sonraki Hedef Net</div>
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Toplam Net</div>
                 <div className="text-2xl font-display font-extrabold font-mono-num mt-1" style={{ color: 'var(--chart-3)' }}>
-                  {analysis.projectedNet.toFixed(2)}
+                  {analysis.totalNet.toFixed(2)} Net
                 </div>
               </div>
               <div className="surface-alt rounded-lg p-3.5">
-                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Tahmini Sınav Puan Projeksiyonu</div>
-                <div className="text-2xl font-display font-extrabold font-mono-num mt-1" style={{ color: 'var(--accent-primary)' }}>
-                  {analysis.projectedScore.toFixed(1)}
+                <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>Sınıf Bazlı Yüzdelik Dilim</div>
+                <div className="text-2xl font-display font-extrabold font-mono-num mt-1">
+                  %{resolvedGradePercentile.toFixed(1)}
                 </div>
               </div>
             </div>
 
-            {/* Clean SVG Line Chart */}
-            <div className="surface-alt rounded-xl p-4 overflow-x-auto">
-              <svg viewBox="0 0 680 210" className="w-full h-48 min-w-[480px]" role="img" aria-label="Çoklu Deneme Gelişim Trendi Grafiği">
-                {[0, 0.25, 0.5, 0.75, 1].map((r) => {
-                  const y = 20 + r * 140;
-                  return (
-                    <line
-                      key={r}
-                      x1="48"
-                      y1={y}
-                      x2="650"
-                      y2={y}
-                      stroke="currentColor"
-                      strokeOpacity="0.12"
-                      strokeDasharray="4 4"
-                    />
-                  );
-                })}
-                {(() => {
-                  const pts = analysis.historicalTrend;
-                  const coords = pts.map((p, idx) => {
-                    const x = 68 + (idx * 560) / Math.max(1, pts.length - 1);
-                    const norm =
-                      (p.score - minTrendScore) / Math.max(1, maxTrendScore - minTrendScore);
-                    const y = 160 - norm * 135;
-                    return { x, y, ...p };
-                  });
-                  const pathD = coords
-                    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x} ${c.y}`)
-                    .join(' ');
-                  return (
-                    <>
-                      <path
-                        d={pathD}
-                        fill="none"
-                        stroke="var(--chart-1)"
-                        strokeWidth="3.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
+            {analysis.historicalTrend.length <= 1 ? (
+              <div className="surface-alt rounded-xl p-4 space-y-2.5">
+                <div className="text-xs font-bold">
+                  Tek Deneme Ders Başarı Yüzdesi (Doğru Oranı)
+                </div>
+                <div className="space-y-2">
+                  {analysis.subjectMetrics.map((m) => (
+                    <div key={m.subject} className="space-y-1">
+                      <div className="flex justify-between text-xs font-mono-num">
+                        <span className="font-sans font-semibold">{m.subject}</span>
+                        <span>
+                          <strong>{m.net.toFixed(2)} Net</strong> · Kurum Ort: {m.academyAvgNet.toFixed(2)} (%{m.accuracyPct})
+                        </span>
+                      </div>
+                      <div className="h-2.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${m.accuracyPct}%`, backgroundColor: 'var(--chart-1)' }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="surface-alt rounded-xl p-4 overflow-x-auto">
+                <svg viewBox="0 0 680 210" className="w-full h-48 min-w-[480px]" role="img" aria-label="Çoklu Deneme Gelişim Trendi Grafiği">
+                  {[0, 0.25, 0.5, 0.75, 1].map((r) => {
+                    const y = 20 + r * 140;
+                    return (
+                      <line
+                        key={r}
+                        x1="48"
+                        y1={y}
+                        x2="650"
+                        y2={y}
+                        stroke="currentColor"
+                        strokeOpacity="0.12"
+                        strokeDasharray="4 4"
                       />
-                      {coords.map((c, idx) => (
-                        <g key={idx}>
-                          <circle cx={c.x} cy={c.y} r="6" fill="var(--chart-1)" stroke="#fff" strokeWidth="2" />
-                          <text
-                            x={c.x}
-                            y={c.y - 12}
-                            textAnchor="middle"
-                            fontSize="11"
-                            fontWeight="700"
-                            fill="currentColor"
-                          >
-                            {c.score.toFixed(0)}p ({c.net.toFixed(1)}n)
-                          </text>
-                          <text
-                            x={c.x}
-                            y="188"
-                            textAnchor="middle"
-                            fontSize="10"
-                            fill="currentColor"
-                            opacity="0.75"
-                          >
-                            {c.examName}
-                          </text>
-                        </g>
-                      ))}
-                    </>
-                  );
-                })()}
-              </svg>
-            </div>
+                    );
+                  })}
+                  {(() => {
+                    const pts = analysis.historicalTrend;
+                    const coords = pts.map((p, idx) => {
+                      const x = 68 + (idx * 560) / Math.max(1, pts.length - 1);
+                      const norm =
+                        (p.score - minTrendScore) / Math.max(1, maxTrendScore - minTrendScore);
+                      const y = 160 - norm * 135;
+                      return { x, y, ...p };
+                    });
+                    const pathD = coords
+                      .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x} ${c.y}`)
+                      .join(' ');
+                    return (
+                      <>
+                        <path
+                          d={pathD}
+                          fill="none"
+                          stroke="var(--chart-1)"
+                          strokeWidth="3.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        {coords.map((c, idx) => (
+                          <g key={idx}>
+                            <circle cx={c.x} cy={c.y} r="6" fill="var(--chart-1)" stroke="#fff" strokeWidth="2" />
+                            <text
+                              x={c.x}
+                              y={c.y - 12}
+                              textAnchor="middle"
+                              fontSize="11"
+                              fontWeight="700"
+                              fill="currentColor"
+                            >
+                              {c.score.toFixed(0)}p ({c.net.toFixed(1)}n)
+                            </text>
+                            <text
+                              x={c.x}
+                              y="188"
+                              textAnchor="middle"
+                              fontSize="10"
+                              fill="currentColor"
+                              opacity="0.75"
+                            >
+                              {c.examName}
+                            </text>
+                          </g>
+                        ))}
+                      </>
+                    );
+                  })()}
+                </svg>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -2690,12 +2810,109 @@ Haftalık Aksiyon Planı:
         </div>
       </section>
 
-      {/* Resmi Karne Onayı & 3D Dijital İmza */}
-      <footer className="surface-card rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="text-sm font-bold">{effectiveInstitutionName} · Resmi Akademik Karne Onayı</div>
+      {/* SECTION D: QR DİJİTAL OPTİK KAĞIDI & CEVAP ANAHTARI KARŞILAŞTIRMA ANALİZİ */}
+      {analysis.questionDetails.length > 0 && (
+        <section
+          aria-labelledby="optical-key-comparison-title"
+          data-testid="reports-optical-key-comparison"
+          className="surface-card rounded-xl p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 id="optical-key-comparison-title" className="text-base font-bold">
+                Optik Kağıdı &amp; Cevap Anahtarı Soru Bazlı Analiz ({analysis.totalCorrect}D · {analysis.totalWrong}Y · {analysis.totalBlank}B)
+              </h3>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Karne ve Veli Bilgilendirme QR kodu okutulduğunda öğrencinin optik işaretlemesi ile cevap anahtarı karşılaştırması burada açılır.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5">
+              {([
+                { id: 'all', label: `Tümü (${analysis.questionDetails.length})` },
+                { id: 'wrong', label: `Yanlışlar (${analysis.totalWrong})` },
+                { id: 'blank', label: `Boşlar (${analysis.totalBlank})` },
+              ] as const).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setOpticalKeyFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                    opticalKeyFilter === tab.id ? 'btn-3d' : 'btn-3d-secondary'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto max-h-[340px]">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b sticky top-0 surface-card" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+                  <th className="text-left py-2 px-2">Soru</th>
+                  <th className="text-left py-2 px-2">Ders</th>
+                  <th className="text-left py-2 px-2">Konu</th>
+                  <th className="text-center py-2 px-2">Öğrenci İşareti</th>
+                  <th className="text-center py-2 px-2">Cevap Anahtarı</th>
+                  <th className="text-right py-2 px-2">Sonuç</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analysis.questionDetails
+                  .filter((q) => {
+                    if (opticalKeyFilter === 'wrong') return q.status === 'yanlis';
+                    if (opticalKeyFilter === 'blank') return q.status === 'bos';
+                    return true;
+                  })
+                  .map((q) => (
+                    <tr
+                      key={`opt-cmp-${q.number}`}
+                      className="border-b last:border-b-0"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <td className="py-1.5 px-2 font-mono-num font-bold">{q.number}</td>
+                      <td className="py-1.5 px-2 font-semibold whitespace-nowrap">{q.subject}</td>
+                      <td className="py-1.5 px-2 truncate max-w-[200px]" style={{ color: 'var(--text-secondary)' }}>
+                        {q.topic}
+                      </td>
+                      <td className="py-1.5 px-2 text-center font-mono-num font-extrabold">
+                        {q.studentAnswer ?? '—'}
+                      </td>
+                      <td className="py-1.5 px-2 text-center font-mono-num font-extrabold" style={{ color: 'var(--accent-primary)' }}>
+                        {q.correctAnswer}
+                      </td>
+                      <td
+                        className={`py-1.5 px-2 text-right font-bold whitespace-nowrap ${
+                          q.status === 'dogru'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : q.status === 'yanlis'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : ''
+                        }`}
+                        style={q.status === 'bos' ? { color: 'var(--text-secondary)' } : undefined}
+                      >
+                        {q.status === 'dogru'
+                          ? '✓ Doğru'
+                          : q.status === 'yanlis'
+                            ? '✗ Yanlış'
+                            : '○ Boş'}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Kurum Bilgisi & Kompakt İmza */}
+      <footer className="surface-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-0.5">
+          <div className="text-sm font-bold">{effectiveInstitutionName}</div>
           <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-            {analysis.studentName} ({analysis.studentNumber}) · {gradeProfile.shortLabel} · {safeExamTitle} · Kurum Kodu: <span className="font-mono-num">{effectiveCode8}</span>
+            {analysis.studentName}
+            {analysis.studentNumber?.trim() ? ` (${analysis.studentNumber.trim()})` : ''} · {gradeProfile.shortLabel} · {safeExamTitle}
           </div>
         </div>
 
@@ -2706,8 +2923,10 @@ Haftalık Aksiyon Planı:
           primaryColor={logoPreset.primaryColor}
           secondaryColor={logoPreset.secondaryColor}
           goldColor={logoPreset.goldColor}
-          size="md"
+          size="sm"
           tone="theme"
+          showSealStamp={false}
+          compact
         />
       </footer>
       </>

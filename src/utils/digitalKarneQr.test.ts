@@ -55,3 +55,28 @@ test('parseDigitalKarneQuery ignores invalid grade ids and non-reports URLs safe
   assert.equal(badGrade.studentNumber8, '12345678');
   assert.equal(badGrade.isSampleDemo, false);
 });
+
+test('buildStudentDigitalKarneUrl roundtrips optical studentAnswers, answerKey, bookletCode, examTitle, and penaltyDivisor', () => {
+  const url = buildStudentDigitalKarneUrl({
+    baseUrl: 'https://dogruluk-akademi.vercel.app',
+    institutionCode8: '48291045',
+    studentNumber: '20268001',
+    studentName: 'Emirhan Duman',
+    classroom: '8-A',
+    gradeId: '8',
+    bookletCode: 'B',
+    penaltyDivisor: 3,
+    examTitle: 'Hız LGS Deneme 1',
+    studentAnswers: 'ABC D-AB*',
+    answerKey: 'ABCDAABC',
+  });
+
+  const parsed = parseDigitalKarneQuery(url.slice(url.indexOf('?')));
+  assert.equal(parsed.isDigitalKarneDeepLink, true);
+  assert.equal(parsed.gradeId, '8');
+  assert.equal(parsed.bookletCode, 'B');
+  assert.equal(parsed.penaltyDivisor, 3);
+  assert.equal(parsed.examTitle, 'Hız LGS Deneme 1');
+  assert.equal(parsed.studentAnswers, 'ABCD-AB-');
+  assert.equal(parsed.answerKey, 'ABCDAABC');
+});

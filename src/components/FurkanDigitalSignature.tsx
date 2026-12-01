@@ -11,6 +11,7 @@ interface FurkanDigitalSignatureProps {
   size?: 'sm' | 'md' | 'lg';
   tone?: 'paper' | 'theme' | 'dark';
   showSealStamp?: boolean;
+  compact?: boolean;
 }
 
 export function FurkanDigitalSignature({
@@ -23,15 +24,18 @@ export function FurkanDigitalSignature({
   size = 'md',
   tone = 'theme',
   showSealStamp = true,
+  compact = false,
 }: FurkanDigitalSignatureProps) {
   const uid = useId().replace(/:/g, '');
 
   const dims =
-    size === 'sm'
-      ? { w: 124, h: 46 }
-      : size === 'lg'
-        ? { w: 230, h: 86 }
-        : { w: 172, h: 64 };
+    compact
+      ? { w: 108, h: 40 }
+      : size === 'sm'
+        ? { w: 124, h: 46 }
+        : size === 'lg'
+          ? { w: 230, h: 86 }
+          : { w: 172, h: 64 };
 
   const inkStart = tone === 'dark' ? '#e0f2fe' : secondaryColor;
   const inkMid = tone === 'dark' ? '#93c5fd' : primaryColor;
@@ -50,8 +54,8 @@ export function FurkanDigitalSignature({
         : '';
 
   return (
-    <div className="inline-flex items-center gap-2.5 select-none min-w-0 max-w-full">
-      {showSealStamp && (
+    <div className="inline-flex items-center gap-2 select-none min-w-0 max-w-full">
+      {showSealStamp && !compact && (
         <div
           className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 border-2 shadow-sm"
           style={{
@@ -61,7 +65,7 @@ export function FurkanDigitalSignature({
                 ? 'rgba(255,255,255,0.08)'
                 : 'linear-gradient(135deg, rgba(245,158,11,0.16), rgba(29,78,216,0.12))',
           }}
-          title="3D Dijital Onay Mührü"
+          title="Dijital Onay Mührü"
         >
           <div
             className="absolute inset-1 rounded-full border border-dashed opacity-70"
@@ -82,7 +86,7 @@ export function FurkanDigitalSignature({
           viewBox="0 0 280 104"
           fill="none"
           role="img"
-          aria-label={`${signatureName} Orijinal 3D Dijital İmza`}
+          aria-label={`${signatureName} Dijital İmza`}
           className="mx-auto max-w-full overflow-visible"
         >
           <defs>
@@ -101,18 +105,19 @@ export function FurkanDigitalSignature({
             </filter>
           </defs>
 
-          {/* Subtle watermark seal ellipse behind signature */}
-          <ellipse
-            cx="154"
-            cy="52"
-            rx="84"
-            ry="32"
-            stroke={goldColor}
-            strokeOpacity="0.24"
-            strokeWidth="1.6"
-            strokeDasharray="4 4"
-            transform="rotate(-6 154 52)"
-          />
+          {!compact && (
+            <ellipse
+              cx="154"
+              cy="52"
+              rx="84"
+              ry="32"
+              stroke={goldColor}
+              strokeOpacity="0.24"
+              strokeWidth="1.6"
+              strokeDasharray="4 4"
+              transform="rotate(-6 154 52)"
+            />
+          )}
 
           {/* 1) Gold metallic 3D bevel highlight underlay */}
           <g transform="translate(1.8, 2.1)">
@@ -178,15 +183,23 @@ export function FurkanDigitalSignature({
           <circle cx="96" cy="14" r="2.6" fill={goldColor} />
         </svg>
 
-        <div className={`text-[11px] font-extrabold tracking-tight leading-none truncate ${textMainClass}`}>
-          {signatureName} · <span style={{ color: tone === 'dark' ? '#fde047' : primaryColor }}>3D Dijital İmza</span>
-        </div>
-        <div
-          className={`text-[9px] font-mono-num mt-0.5 truncate ${textMutedClass}`}
-          style={tone === 'theme' ? { color: 'var(--text-secondary)' } : undefined}
-        >
-          {signatureTitle} · Kod: {institutionCode8}
-        </div>
+        {compact ? (
+          <div className={`text-[10px] font-bold tracking-tight leading-none truncate ${textMutedClass || textMainClass}`}>
+            {signatureName.trim().slice(0, 18)}
+          </div>
+        ) : (
+          <>
+            <div className={`text-[11px] font-extrabold tracking-tight leading-none truncate ${textMainClass}`}>
+              {signatureName} · <span style={{ color: tone === 'dark' ? '#fde047' : primaryColor }}>Dijital İmza</span>
+            </div>
+            <div
+              className={`text-[9px] font-mono-num mt-0.5 truncate ${textMutedClass}`}
+              style={tone === 'theme' ? { color: 'var(--text-secondary)' } : undefined}
+            >
+              {signatureTitle} · Kod: {institutionCode8}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

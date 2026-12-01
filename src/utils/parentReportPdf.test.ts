@@ -59,6 +59,12 @@ test('buildParentInformationReportData builds grade-safe live parent report with
   assert.ok(report.prioritizedTopics.length > 0);
   assert.equal(report.nextStudySession.scheduled, true);
   assert.ok(report.nextStudySession.summaryLine.includes('22.11.2026'));
+  assert.equal(report.isSingleExam, true);
+  assert.ok(report.metrics.gradePercentile > 0);
+  assert.equal(report.parentNote.includes('Tahmini'), false);
+  assert.equal(report.parentNote.includes('Sonraki Hedef'), false);
+  assert.equal(report.homeActionPlan.join(' ').includes('Tahmini'), false);
+  assert.equal(report.homeActionPlan.join(' ').includes('Sonraki Hedef'), false);
   assert.equal(report.homeActionPlan.length, 4);
   assert.equal(report.safeFilename, 'Veli-Bilgilendirme-Raporu-elif-naz-demir-20265018.pdf');
 });

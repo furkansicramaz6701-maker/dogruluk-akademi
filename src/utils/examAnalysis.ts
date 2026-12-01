@@ -634,9 +634,12 @@ export interface EvaluateOmrInput {
   enforceQuestionBounds?: boolean;
   cohortSize?: number;
   classSize?: number;
+  gradeSize?: number;
   cohortAvgNet?: number;
   academyRank?: number;
   classRank?: number;
+  gradeRank?: number;
+  gradePercentile?: number;
   academyAvgScore?: number;
   classAvgScore?: number;
   publisherName?: string;
@@ -974,14 +977,21 @@ export function evaluateOmrExam(input: EvaluateOmrInput): ExamAnalysisResult {
   const classSize = input.isSampleDemo
     ? Math.max(1, input.classSize ?? 32)
     : Math.max(1, input.classSize ?? 1);
+  const gradeSize = input.isSampleDemo
+    ? Math.max(classSize, input.gradeSize ?? 120)
+    : Math.max(classSize, input.gradeSize ?? classSize);
   const academySize = input.isSampleDemo
-    ? Math.max(1, input.cohortSize ?? 420)
+    ? Math.max(gradeSize, input.cohortSize ?? 420)
     : Math.max(1, input.cohortSize ?? 1);
 
   const computedDefaultClassRank =
     classSize <= 1
       ? 1
       : Math.max(1, Math.min(classSize, Math.round(((100 - Math.min(99.6, Math.max(4.5, netRatio * 98))) / 100) * classSize) + 1));
+  const computedDefaultGradeRank =
+    gradeSize <= 1
+      ? 1
+      : Math.max(1, Math.min(gradeSize, Math.round(((100 - Math.min(99.6, Math.max(4.5, netRatio * 98))) / 100) * gradeSize) + 1));
   const computedDefaultAcademyRank =
     academySize <= 1
       ? 1
@@ -991,17 +1001,25 @@ export function evaluateOmrExam(input: EvaluateOmrInput): ExamAnalysisResult {
     input.classRank !== undefined
       ? Math.max(1, Math.min(classSize, input.classRank))
       : computedDefaultClassRank;
+  const gradeRank =
+    input.gradeRank !== undefined
+      ? Math.max(1, Math.min(gradeSize, input.gradeRank))
+      : computedDefaultGradeRank;
   const academyRank =
     input.academyRank !== undefined
       ? Math.max(1, Math.min(academySize, input.academyRank))
       : computedDefaultAcademyRank;
 
-  const percentile =
-    academySize > 1 && input.academyRank !== undefined
-      ? Number(
-          Math.max(1, Math.min(99.6, ((academySize - academyRank + 1) / academySize) * 100)).toFixed(1)
-        )
-      : Number(Math.min(99.6, Math.max(4.5, netRatio * 98)).toFixed(1));
+  const gradePercentile =
+    input.gradePercentile !== undefined
+      ? Number(Math.max(0.5, Math.min(99.5, input.gradePercentile)).toFixed(1))
+      : gradeSize > 1
+        ? Number(Math.max(0.5, Math.min(99.5, (gradeRank / gradeSize) * 100)).toFixed(1))
+        : classSize > 1
+          ? Number(Math.max(0.5, Math.min(99.5, (classRank / classSize) * 100)).toFixed(1))
+          : Number(Math.max(1, Math.min(99, 100 - netRatio * 95)).toFixed(1));
+
+  const percentile = gradePercentile;
 
   const academyAvgScore =
     input.academyAvgScore !== undefined
@@ -1033,6 +1051,9 @@ export function evaluateOmrExam(input: EvaluateOmrInput): ExamAnalysisResult {
     percentile,
     classRank,
     classSize,
+    gradeRank,
+    gradeSize,
+    gradePercentile,
     academyRank,
     academySize,
     academyAvgScore,
