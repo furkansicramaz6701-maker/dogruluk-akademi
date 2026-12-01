@@ -2968,6 +2968,8 @@ export default function App() {
         });
       }
       showToast(`${payloads.length} dosya Google Drive ("Doğruluk Akademi Arşivi") klasörüne kaydedildi.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Google Drive yüklemesi başarısız oldu.');
     } finally {
       setDriveBusy(false);
     }

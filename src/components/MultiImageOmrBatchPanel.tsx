@@ -30,6 +30,7 @@ import {
   normalizeExternalAnswerKeyString,
 } from '../utils/bookletDistribution';
 import { buildCohortParentWhatsAppMessage, buildCohortWhatsAppHref } from '../utils/cohortPublisherBatch';
+import { copyTextSafely } from '../utils/clipboard';
 import { normalizeTurkishSlug, uint8ArrayToPdfBlob } from '../utils/downloadHelpers';
 import { defaultClassroomForGrade } from '../utils/excelExport';
 import {
@@ -382,6 +383,14 @@ export function MultiImageOmrBatchPanel({
       });
       const slug = normalizeTurkishSlug(effectivePublisher || examTitle || 'kurum-siralamasi');
       triggerDownload(uint8ArrayToPdfBlob(pdfBytes), `Kurum-Sinif-Sirali-Liste-${slug}.pdf`);
+      setErrorNote(null);
+      setStatusNote(`Kurum & Sınıf Sıralı Liste PDF indirildi (${batchResult.rankedRows.length} öğrenci).`);
+    } catch (err) {
+      setErrorNote(
+        err instanceof Error
+          ? `Kurum Sıralama PDF oluşturulamadı: ${err.message}`
+          : 'Kurum Sıralama PDF hazırlanırken bir hata oluştu.'
+      );
     } finally {
       setExportingKey(null);
     }
@@ -407,6 +416,14 @@ export function MultiImageOmrBatchPanel({
       });
       const slug = normalizeTurkishSlug(effectivePublisher || examTitle || 'kurum-puan-listesi');
       triggerDownload(uint8ArrayToPdfBlob(pdfBytes), `Kurum-Puan-Listesi-${slug}.pdf`);
+      setErrorNote(null);
+      setStatusNote('Kurum Puan Listesi PDF indirildi.');
+    } catch (err) {
+      setErrorNote(
+        err instanceof Error
+          ? `Kurum Puan Listesi PDF oluşturulamadı: ${err.message}`
+          : 'Kurum Puan Listesi PDF hazırlanırken bir hata oluştu.'
+      );
     } finally {
       setExportingKey(null);
     }
@@ -458,6 +475,14 @@ export function MultiImageOmrBatchPanel({
         digitalKarneUrl: digitalUrl,
       });
       triggerDownload(uint8ArrayToPdfBlob(bytes), report.safeFilename);
+      setErrorNote(null);
+      setStatusNote(`${entry.studentName} için Veli A4 PDF indirildi.`);
+    } catch (err) {
+      setErrorNote(
+        err instanceof Error
+          ? `${entry.studentName} için Veli PDF hazırlanamadı: ${err.message}`
+          : `${entry.studentName} için Veli PDF hazırlanırken bir hata oluştu.`
+      );
     } finally {
       setExportingKey(null);
     }
@@ -481,6 +506,14 @@ export function MultiImageOmrBatchPanel({
       );
       const slug = normalizeTurkishSlug(entry.studentName || 'ogrenci');
       triggerDownload(uint8ArrayToPdfBlob(bytes), `Karne-${slug}-${entry.studentNumber8}.pdf`);
+      setErrorNote(null);
+      setStatusNote(`${entry.studentName} için Karne Analizi PDF indirildi.`);
+    } catch (err) {
+      setErrorNote(
+        err instanceof Error
+          ? `${entry.studentName} için Karne PDF hazırlanamadı: ${err.message}`
+          : `${entry.studentName} için Karne PDF hazırlanırken bir hata oluştu.`
+      );
     } finally {
       setExportingKey(null);
     }
@@ -553,6 +586,16 @@ export function MultiImageOmrBatchPanel({
       const blob = await zip.generateAsync({ type: 'blob' });
       const slug = normalizeTurkishSlug(effectivePublisher || examTitle || 'toplu-karneler');
       triggerDownload(blob, `${slug}-Kurum-Siralama-Karne-ve-Veli-Raporlari.zip`);
+      setErrorNote(null);
+      setStatusNote(
+        `${batchResult.entries.length} öğrencinin Karne PDF, Veli PDF ve Kurum Sıralama belgeleri tek ZIP olarak indirildi.`
+      );
+    } catch (err) {
+      setErrorNote(
+        err instanceof Error
+          ? `Toplu Karne & Veli ZIP oluşturulamadı: ${err.message}`
+          : 'Toplu Karne & Veli ZIP hazırlanırken bir hata oluştu.'
+      );
     } finally {
       setExportingKey(null);
     }
@@ -575,11 +618,11 @@ export function MultiImageOmrBatchPanel({
     const fullMsg = gapText
       ? `${baseMsg}\n🎯 Öncelikli Konu Eksikleri: ${gapText}`
       : baseMsg;
-    try {
-      await navigator.clipboard.writeText(fullMsg);
+    const ok = await copyTextSafely(fullMsg);
+    if (ok) {
       setCopiedRowId(entry.itemId);
       setTimeout(() => setCopiedRowId(null), 1800);
-    } catch {
+    } else {
       setErrorNote('WhatsApp mesajı panoya kopyalanamadı.');
     }
   };

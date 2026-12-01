@@ -48,6 +48,7 @@ import {
   defaultClassroomForGrade,
   exportWeeklyComparisonToXlsx,
 } from '../utils/excelExport';
+import { copyTextSafely } from '../utils/clipboard';
 import { generate8DigitStudentNumber } from '../utils/institutionCodes';
 import {
   normalizeTurkishSlug,
@@ -568,12 +569,12 @@ export function WeeklyComparisonView({
 
   const handleCopyMessage = async (row: WeeklyComparisonRow) => {
     const txt = getMessageForRow(row);
-    try {
-      await navigator.clipboard.writeText(txt);
+    const ok = await copyTextSafely(txt);
+    if (ok) {
       setCopiedId(row.studentId);
       setTimeout(() => setCopiedId(null), 2000);
       onToast(`${row.studentName} için veli bilgilendirme mesajı panoya kopyalandı.`);
-    } catch {
+    } else {
       onToast('Mesaj kutusundan kopyalayabilirsiniz.');
     }
   };
@@ -774,6 +775,12 @@ export function WeeklyComparisonView({
               try {
                 const payloads = await buildDrivePayloadFiles();
                 await onSaveWeeklyToDrive(payloads);
+              } catch (err) {
+                onToast(
+                  err instanceof Error
+                    ? `Google Drive dosyaları hazırlanamadı: ${err.message}`
+                    : 'Google Drive yüklemesi sırasında bir hata oluştu.'
+                );
               } finally {
                 setBusyExport(false);
               }

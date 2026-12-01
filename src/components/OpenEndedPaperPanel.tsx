@@ -26,6 +26,7 @@ import {
   evaluateOpenEndedAnswersText,
   parseOpenEndedQuestionsFromText,
 } from '../utils/openEndedExam';
+import { copyTextSafely } from '../utils/clipboard';
 import { uint8ArrayToPdfBlob } from '../utils/downloadHelpers';
 import { generateOpenEndedExamPdf, triggerDownload } from '../utils/pdfAndZip';
 import { buildWhatsAppHref } from '../utils/weeklyAnalysis';
@@ -718,10 +719,12 @@ export function OpenEndedPaperPanel({
                 />
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(parentMsgText).catch(() => null);
-                    setCopiedMsg(true);
-                    setTimeout(() => setCopiedMsg(false), 2000);
+                  onClick={async () => {
+                    const ok = await copyTextSafely(parentMsgText);
+                    setCopiedMsg(ok);
+                    if (ok) {
+                      setTimeout(() => setCopiedMsg(false), 2000);
+                    }
                   }}
                   className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                 >

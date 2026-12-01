@@ -31,6 +31,7 @@ import {
   parseCohortBulkText,
   PublisherCohortConfig,
 } from '../utils/cohortPublisherBatch';
+import { copyTextSafely } from '../utils/clipboard';
 import {
   normalizeTurkishSlug,
   uint8ArrayToPdfBlob,
@@ -229,6 +230,12 @@ export function CohortPublisherBatchPanel({
       const examSlug = normalizeTurkishSlug(currentData.config.examTitle || 'deneme');
       triggerDownload(blob, `Kurumsal-Siralama-${pubSlug}-${examSlug}-${rows.length}Kisi.pdf`);
       onToast(`${rows.length} kişilik kurum & yayın sıralama PDF'i indirildi ve Analiz Kasasına eklendi.`);
+    } catch (err) {
+      onToast(
+        err instanceof Error
+          ? `Sıralama PDF oluşturulamadı: ${err.message}`
+          : 'Kurum sıralama PDF hazırlanırken bir hata oluştu.'
+      );
     } finally {
       setBusyRankingPdf(false);
     }
@@ -251,6 +258,12 @@ export function CohortPublisherBatchPanel({
       const stuSlug = normalizeTurkishSlug(row.studentName);
       triggerDownload(blob, `Veli-Bilgilendirme-Karnesi-${row.rank}-${stuSlug}.pdf`);
       onToast(`${row.studentName} için Veli Başarı Karnesi PDF'i indirildi.`);
+    } catch (err) {
+      onToast(
+        err instanceof Error
+          ? `${row.studentName} için Veli PDF hazırlanamadı: ${err.message}`
+          : `${row.studentName} için Veli PDF hazırlanırken bir hata oluştu.`
+      );
     } finally {
       setBusyRowId(null);
     }
@@ -275,6 +288,12 @@ export function CohortPublisherBatchPanel({
       const pubSlug = normalizeTurkishSlug(currentData.config.publisherName || 'yayin');
       triggerDownload(zipBlob, `Veli-Karne-Paketi-${pubSlug}-${rows.length}Kisi.zip`);
       onToast(`Tüm ${rows.length} öğrenci veli PDF’leri + Sıralama Listesi ZIP olarak indirildi.`);
+    } catch (err) {
+      onToast(
+        err instanceof Error
+          ? `Toplu Veli ZIP oluşturulamadı: ${err.message}`
+          : 'Toplu Veli ZIP hazırlanırken bir hata oluştu.'
+      );
     } finally {
       setBusyZip(false);
     }
@@ -288,12 +307,12 @@ export function CohortPublisherBatchPanel({
       summary,
       academyName: activeInstitution.name,
     });
-    try {
-      await navigator.clipboard.writeText(msg);
+    const ok = await copyTextSafely(msg);
+    if (ok) {
       setCopiedRowId(row.id);
       window.setTimeout(() => setCopiedRowId(null), 2000);
       onToast(`${row.studentName} velisi için WhatsApp mesajı panoya kopyalandı.`);
-    } catch {
+    } else {
       onToast('Mesaj kopyalanamadı.');
     }
   };

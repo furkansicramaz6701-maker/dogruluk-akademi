@@ -52,6 +52,7 @@ import {
   normalizeExternalAnswerKeyString,
   resolveCoverColorPalette,
 } from '../utils/bookletDistribution';
+import { copyTextSafely } from '../utils/clipboard';
 import { defaultClassroomForGrade } from '../utils/excelExport';
 import { parseCombinedExternalAnswerKeysText } from '../utils/externalPublisherLibrary';
 import {
@@ -3046,13 +3047,18 @@ export function OmrScannerView({
                               answerKeyRaw,
                               gradeProfile.optionCount
                             );
-                            if (!sourceClean) return;
+                            if (!sourceClean) {
+                              setErrorMsg('Metne çevrilecek geçerli bir cevap anahtarı (A-E) girilmedi.');
+                              return;
+                            }
+                            setErrorMsg(null);
                             setConvertedKeyText(
                               formatAnswerKeyAsReadableText(sourceClean, {
                                 bookletCode: cover.bookletCode,
                                 subjectName: selectedSubjectObj?.name,
                               })
                             );
+                            setStatusMessage(`${sourceClean.length} soruluk cevap anahtarı numaralı metne çevrildi.`);
                           }}
                           className="btn-3d-secondary px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer"
                         >
@@ -3068,12 +3074,15 @@ export function OmrScannerView({
                                 bookletCode: cover.bookletCode,
                                 subjectName: selectedSubjectObj?.name,
                               });
-                            if (!txt) return;
-                            try {
-                              await navigator.clipboard.writeText(txt);
+                            if (!txt) {
+                              setErrorMsg('Kopyalanacak cevap anahtarı metni bulunamadı.');
+                              return;
+                            }
+                            const ok = await copyTextSafely(txt);
+                            if (ok) {
                               setCopiedConvertedText(true);
                               setTimeout(() => setCopiedConvertedText(false), 1800);
-                            } catch {
+                            } else {
                               setErrorMsg('Metin panoya kopyalanamadı; kutudan seçip kopyalayabilirsiniz.');
                             }
                           }}
@@ -3359,6 +3368,14 @@ export function OmrScannerView({
                           digitalKarneUrl: digitalUrl,
                         });
                         triggerDownload(uint8ArrayToPdfBlob(bytes), report.safeFilename);
+                        setErrorMsg(null);
+                        setStatusMessage(`${analysis.studentName} için Veli A4 PDF raporu indirildi.`);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? `Veli A4 PDF oluşturulamadı: ${err.message}`
+                            : 'Veli A4 PDF hazırlanırken bir hata oluştu.'
+                        );
                       } finally {
                         setInstantQrPdfBusy(null);
                       }
@@ -3406,6 +3423,14 @@ export function OmrScannerView({
                         triggerDownload(
                           uint8ArrayToPdfBlob(bytes),
                           `Karne-${slug}-${analysis.studentNumber || 'rapor'}.pdf`
+                        );
+                        setErrorMsg(null);
+                        setStatusMessage(`${analysis.studentName} için Profesyonel Karne PDF indirildi.`);
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error
+                            ? `Profesyonel Karne PDF oluşturulamadı: ${err.message}`
+                            : 'Profesyonel Karne PDF hazırlanırken bir hata oluştu.'
                         );
                       } finally {
                         setInstantQrPdfBusy(null);

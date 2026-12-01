@@ -9,6 +9,7 @@ import {
   Filter,
   X,
 } from 'lucide-react';
+import { copyTextSafely } from '../utils/clipboard';
 import { triggerDownload } from '../utils/downloadHelpers';
 import {
   buildErrorReportCsvContent,
@@ -83,12 +84,10 @@ export function OmrErrorReportModal({
   }
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(formatErrorReportClipboardText(report));
-      setCopied(true);
+    const ok = await copyTextSafely(formatErrorReportClipboardText(report));
+    setCopied(ok);
+    if (ok) {
       window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard API might be unavailable in restricted contexts
     }
   };
 

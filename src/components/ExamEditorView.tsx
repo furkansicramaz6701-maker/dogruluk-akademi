@@ -303,6 +303,12 @@ export function ExamEditorView({
         8
       );
       applyExtractedQuestions(localParsed, `${file.name}${pageCountInfo}`);
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? `PDF soru ayrıştırma hatası: ${err.message}`
+          : 'PDF dosyası okunurken bir hata oluştu.'
+      );
     } finally {
       setPdfExtractBusy(false);
     }
@@ -310,7 +316,10 @@ export function ExamEditorView({
 
   const handleExtractFromPastedText = async () => {
     const clean = rawExamPasteText.trim();
-    if (!clean) return;
+    if (!clean) {
+      notify('Önce yapıştırılmış sınav soruları metnini girin.');
+      return;
+    }
     setPdfExtractBusy(true);
     try {
       const hasExplicitQuestions =
@@ -366,6 +375,12 @@ export function ExamEditorView({
         8
       );
       applyExtractedQuestions(localParsed, 'Yapıştırılan Sınav Metni');
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? `Metinden soru ayrıştırma hatası: ${err.message}`
+          : 'Yapıştırılan metin ayrıştırılırken bir hata oluştu.'
+      );
     } finally {
       setPdfExtractBusy(false);
     }
@@ -494,7 +509,10 @@ export function ExamEditorView({
 
   const handleInjectNewGenContext = () => {
     if (!activeQ) return;
-    if (activeQ.stem.includes('Yeni Nesil Kurgu:')) return;
+    if (activeQ.stem.includes('Yeni Nesil Kurgu:')) {
+      notify(`Soru ${activeQ.number} zaten yeni nesil kurgu bağlamı içeriyor.`);
+      return;
+    }
     updateActiveQuestion({
       stem: `Yeni Nesil Kurgu: Bir okul etkinliğinde/günlük yaşam senaryosunda verilen bilgilere göre analiz yapınız. ${activeQ.stem}`,
       difficulty: activeQ.difficulty === 'Kolay' ? 'Orta' : activeQ.difficulty,

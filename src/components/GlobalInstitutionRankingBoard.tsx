@@ -104,6 +104,7 @@ export function GlobalInstitutionRankingBoard({
   const [periodFilter, setPeriodFilter] = useState<RankingPeriodFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | ExamRecordSource>('all');
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   const visibleInstitutions = useMemo(
     () => (isPrivateAdminMode ? institutions : [activeInstitution]),
@@ -164,6 +165,7 @@ export function GlobalInstitutionRankingBoard({
   const handleDownloadPdf = async () => {
     if (report.totalEntries === 0 || pdfBusy) return;
     setPdfBusy(true);
+    setPdfError(null);
     try {
       const bytes = await generateGlobalInstitutionRankingPdf({
         report,
@@ -179,6 +181,12 @@ export function GlobalInstitutionRankingBoard({
       });
       const blob = uint8ArrayToPdfBlob(bytes);
       triggerDownload(blob, `Kuresel-Kurum-Basari-Siralamasi-${activeInstitution.code8}.pdf`);
+    } catch (err) {
+      setPdfError(
+        err instanceof Error
+          ? `Yönetici PDF oluşturulamadı: ${err.message}`
+          : 'Yönetici PDF hazırlanırken bir hata oluştu.'
+      );
     } finally {
       setPdfBusy(false);
     }
@@ -261,6 +269,19 @@ export function GlobalInstitutionRankingBoard({
           </button>
         </div>
       </div>
+
+      {pdfError && (
+        <div className="rounded-xl px-4 py-2.5 text-xs font-bold bg-rose-50 text-rose-800 border border-rose-200 flex items-center justify-between gap-2">
+          <span>{pdfError}</span>
+          <button
+            type="button"
+            onClick={() => setPdfError(null)}
+            className="text-xs font-bold underline cursor-pointer"
+          >
+            Kapat
+          </button>
+        </div>
+      )}
 
       {/* Period + Source + Scope Filters */}
       <div className="surface-alt rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">

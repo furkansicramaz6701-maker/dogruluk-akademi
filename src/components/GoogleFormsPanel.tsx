@@ -28,6 +28,7 @@ import {
   getBookletCycleCodes,
   normalizeBookletNumber,
 } from '../utils/bookletDistribution';
+import { copyTextSafely } from '../utils/clipboard';
 import {
   assignBookletPatternToSubmissions,
   buildGoogleFormsSampleCohort,
@@ -180,12 +181,12 @@ export function GoogleFormsPanel({
   };
 
   const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(normalizedUrl.href);
+    const ok = await copyTextSafely(normalizedUrl.href);
+    if (ok) {
       setCopiedLink(true);
       onToast('Afiş Google Form katılım linki panoya kopyalandı.');
       setTimeout(() => setCopiedLink(false), 2000);
-    } catch {
+    } else {
       onToast('Link panoya kopyalanamadı; yukarıdaki kutudan seçebilirsiniz.');
     }
   };

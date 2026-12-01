@@ -24,6 +24,7 @@ import {
   getBookletCycleCodes,
   normalizeExternalAnswerKeyString,
 } from '../utils/bookletDistribution';
+import { copyTextSafely } from '../utils/clipboard';
 import { parseCombinedExternalAnswerKeysText } from '../utils/externalPublisherLibrary';
 import {
   decodeTeacherAnalysisQrToken,
@@ -150,11 +151,11 @@ export function QrKeyIntegrationPanel({
   }, [qrTokenInput, institutionCode8]);
 
   const handleCopyToken = async () => {
-    try {
-      await navigator.clipboard.writeText(generatedTeacherToken);
+    const ok = await copyTextSafely(generatedTeacherToken);
+    if (ok) {
       setCopiedToken(true);
       setTimeout(() => setCopiedToken(false), 1800);
-    } catch {
+    } else {
       setPanelFeedback('Karekod şifresi kopyalanamadı; metin alanından seçebilirsiniz.');
     }
   };
@@ -174,7 +175,10 @@ export function QrKeyIntegrationPanel({
   };
 
   const handleParseBulkKeys = () => {
-    if (!bulkKeysInput.trim()) return;
+    if (!bulkKeysInput.trim()) {
+      setPanelFeedback('Önce A-B veya A-B-C-D cevap anahtarı metnini yapıştırın.');
+      return;
+    }
     const split = parseCombinedExternalAnswerKeysText(bulkKeysInput, {
       optionCount: gradeProfile.optionCount,
       bookletMode: bookletPattern,

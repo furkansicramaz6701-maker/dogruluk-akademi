@@ -448,7 +448,11 @@ export function ExamGeneratorView({
 
   const handleApplyProcessedPdfQuestions = (openEditorAfter = false) => {
     const selected = selectCuratedQuestions(pdfProcList, pdfProcSelectedIds, pdfProcTargetCount);
-    if (selected.length === 0) return;
+    if (selected.length === 0) {
+      setErrorMsg('Lütfen deneme kitapçığına aktarmak için en az 1 soru seçin.');
+      return;
+    }
+    setErrorMsg(null);
     onUpdateQuestions(selected);
     onUpdateCover({ questionCount: selected.length });
     setNotice(`PDF Soru İşleyici ile seçilen ${selected.length} soru aktif deneme kitapçığına aktarıldı.`);

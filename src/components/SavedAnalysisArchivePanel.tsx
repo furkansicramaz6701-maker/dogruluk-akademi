@@ -61,6 +61,7 @@ export function SavedAnalysisArchivePanel({
   const [filterTab, setFilterTab] = useState<ArchiveTabFilter>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [expandedAll, setExpandedAll] = useState<boolean>(false);
 
   const instPdfs = useMemo(
@@ -115,8 +116,15 @@ export function SavedAnalysisArchivePanel({
 
   const handleDownloadClick = async (item: ArchivedPdfArtifact) => {
     setDownloadingId(item.id);
+    setDownloadError(null);
     try {
       await onDownloadArchivedPdf(item);
+    } catch (err) {
+      setDownloadError(
+        err instanceof Error
+          ? `PDF indirilemedi: ${err.message}`
+          : 'Arşivlenmiş PDF indirilirken bir hata oluştu.'
+      );
     } finally {
       setDownloadingId(null);
     }
@@ -154,6 +162,19 @@ export function SavedAnalysisArchivePanel({
             </p>
           </div>
         </div>
+
+        {downloadError && (
+          <div className="w-full rounded-lg px-3 py-2 text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200 flex items-center justify-between gap-2">
+            <span>{downloadError}</span>
+            <button
+              type="button"
+              onClick={() => setDownloadError(null)}
+              className="underline cursor-pointer"
+            >
+              Kapat
+            </button>
+          </div>
+        )}
 
         {activeStudentSummary?.hasLiveAnalysis && onOpenActiveKarne && (
           <button

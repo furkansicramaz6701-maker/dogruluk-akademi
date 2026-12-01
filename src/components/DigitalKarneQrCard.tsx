@@ -13,6 +13,7 @@ import {
   normalizeTurkishSlug,
   uint8ArrayToBlob,
 } from '../utils/downloadHelpers';
+import { copyTextSafely } from '../utils/clipboard';
 import { triggerDownload } from '../utils/pdfAndZip';
 
 interface DigitalKarneQrCardProps {
@@ -47,14 +48,16 @@ export function DigitalKarneQrCard({
   onOpenPreviewModal,
 }: DigitalKarneQrCardProps) {
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
 
   const handleCopyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(digitalKarneUrl);
-      setCopiedUrl(true);
+    const ok = await copyTextSafely(digitalKarneUrl);
+    setCopiedUrl(ok);
+    if (ok) {
+      setCopyFeedback(null);
       setTimeout(() => setCopiedUrl(false), 2000);
-    } catch {
-      setCopiedUrl(false);
+    } else {
+      setCopyFeedback('Bağlantı otomatik kopyalanamadı; yukarıdaki QR link kutusundan kopyalayabilirsiniz.');
     }
   };
 
@@ -236,6 +239,11 @@ export function DigitalKarneQrCard({
               <span>QR’lı PDF’i Önizle</span>
             </button>
           </div>
+          {copyFeedback && (
+            <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              {copyFeedback}
+            </div>
+          )}
         </div>
       </div>
     </section>

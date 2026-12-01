@@ -22,6 +22,7 @@ import {
   buildPhoneInstallUrl,
   detectDeviceInstallPlatform,
 } from '../utils/appInstallShare';
+import { copyTextSafely } from '../utils/clipboard';
 import { triggerDownload } from '../utils/pdfAndZip';
 
 interface AppInstallShareCardProps {
@@ -114,13 +115,14 @@ export function AppInstallShareCard({
   );
 
   const copyText = async (text: string, key: 'url' | 'msg', toastLabel: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    const ok = await copyTextSafely(text);
+    if (ok) {
       setCopiedKey(key);
       onToast?.(toastLabel);
       setTimeout(() => setCopiedKey(null), 2000);
-    } catch {
+    } else {
       setCopiedKey(null);
+      onToast?.('Panoya kopyalanamadı; metni seçip kopyalayabilirsiniz.');
     }
   };
 

@@ -979,7 +979,9 @@ export function InstitutionStudentManager({
                 title={karnePerm.reason}
                 onClick={() => {
                   setPdfBusy(true);
-                  void onDownloadStudentReportPdf().finally(() => setPdfBusy(false));
+                  void onDownloadStudentReportPdf()
+                    .catch(() => {})
+                    .finally(() => setPdfBusy(false));
                 }}
                 className="btn-3d py-1.5 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:opacity-45"
               >

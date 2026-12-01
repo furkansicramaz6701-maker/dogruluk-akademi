@@ -48,6 +48,7 @@ import {
   WeeklyStudentScore,
 } from '../types/academy';
 import { buildQuickShareWhatsAppSummary } from '../utils/coachingInsights';
+import { copyTextSafely } from '../utils/clipboard';
 import { buildStudentDigitalKarneUrl } from '../utils/digitalKarneQr';
 import {
   buildStudentReportPdfFilename,
@@ -95,6 +96,7 @@ import { SavedAnalysisArchivePanel } from './SavedAnalysisArchivePanel';
 import { SingleSubjectKarneSection } from './SingleSubjectKarneSection';
 import { StudentLast5LineChart } from './StudentLast5LineChart';
 import { SubjectBreakdownSection } from './SubjectBreakdownSection';
+import { TopicMasteryHeatmap } from './TopicMasteryHeatmap';
 
 interface ReportsAnalysisViewProps {
   analysis: ExamAnalysisResult;
@@ -518,12 +520,12 @@ export function ReportsAnalysisView({
   };
 
   const handleCopyParentMessage = async () => {
-    try {
-      await navigator.clipboard.writeText(parentMessage);
-      setCopiedMessage(true);
+    const ok = await copyTextSafely(parentMessage);
+    setCopiedMessage(ok);
+    if (ok) {
       setTimeout(() => setCopiedMessage(false), 2200);
-    } catch {
-      setCopiedMessage(false);
+    } else {
+      setParentPdfNotice('Mesaj panoya kopyalanamadı; metin kutusundan seçip kopyalayabilirsiniz.');
     }
   };
 
@@ -829,17 +831,13 @@ Haftalık Aksiyon Planı:
       nextStudyText,
     });
     setParentMessage(formatted);
-    setWhatsappTemplateCopied(true);
+    const ok = await copyTextSafely(formatted);
+    setWhatsappTemplateCopied(ok);
     setParentPdfNotice(
-      'WhatsApp Paylaşım Şablonu öğrenci netleri ve görsel başarı çubuklarıyla panoya kopyalandı.'
+      ok
+        ? 'WhatsApp Paylaşım Şablonu öğrenci netleri ve görsel başarı çubuklarıyla panoya kopyalandı.'
+        : 'WhatsApp Paylaşım Şablonu hazırlandı; mesaj kutusundan kopyalayıp paylaşabilirsiniz.'
     );
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(formatted);
-      }
-    } catch {
-      // Ignore clipboard permission errors in restricted contexts
-    }
     window.setTimeout(() => setWhatsappTemplateCopied(false), 2600);
   };
 
@@ -859,13 +857,11 @@ Haftalık Aksiyon Planı:
     quickShareSummary.text
   );
 
-  const handleQuickShareTrigger = () => {
+  const handleQuickShareTrigger = async () => {
     setParentMessage(quickShareSummary.text);
     setQuickShareOpen(true);
-    setQuickShareCopied(true);
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(quickShareSummary.text).catch(() => {});
-    }
+    const ok = await copyTextSafely(quickShareSummary.text);
+    setQuickShareCopied(ok);
     window.setTimeout(() => {
       quickShareRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 60);
@@ -1087,12 +1083,14 @@ Haftalık Aksiyon Planı:
               <button
                 type="button"
                 data-testid="quick-share-copy-btn"
-                onClick={() => {
-                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                    navigator.clipboard.writeText(quickShareSummary.text).catch(() => {});
+                onClick={async () => {
+                  const ok = await copyTextSafely(quickShareSummary.text);
+                  setQuickShareCopied(ok);
+                  if (ok) {
+                    window.setTimeout(() => setQuickShareCopied(false), 2200);
+                  } else {
+                    setParentPdfNotice('Özet metni panoya kopyalanamadı; alttaki alandan kopyalayabilirsiniz.');
                   }
-                  setQuickShareCopied(true);
-                  window.setTimeout(() => setQuickShareCopied(false), 2200);
                 }}
                 className="btn-3d-secondary px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5"
               >
@@ -2622,6 +2620,15 @@ Haftalık Aksiyon Planı:
           </div>
         )}
       </section>
+
+      {/* SECTION B2: KONU BAZLI BAŞARI MATRİSİ & EKSİK ISI HARİTASI */}
+      <TopicMasteryHeatmap
+        topicGaps={analysis.topicGaps}
+        hasLiveAnalysis={hasLiveAnalysis}
+        selectedSubject={matrixSubject}
+        onSelectSubject={setMatrixSubject}
+        onScheduleRemedial={onScheduleRemedial}
+      />
 
       {/* SECTION C: KONU BAZLI KAZANIM MATRİSİ (İNTERAKTİF) */}
       <section aria-labelledby="topic-matrix-title" className="surface-card rounded-xl p-5 space-y-4">

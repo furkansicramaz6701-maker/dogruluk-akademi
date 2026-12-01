@@ -27,6 +27,7 @@ import {
   listGoogleDriveFiles,
   uploadBlobToGoogleDrive,
 } from '../utils/googleDrive';
+import { copyTextSafely } from '../utils/clipboard';
 import { triggerDownload, triggerStaggeredDownloads } from '../utils/pdfAndZip';
 import { AppInstallShareCard } from './AppInstallShareCard';
 import { DriveConfirmModal } from './DriveConfirmModal';
@@ -371,6 +372,12 @@ export function GoogleDrivePanel({
                     triggerDownload(blob, 'Dogruluk-Akademi-Uygulama-Kaynak-Kodu.zip');
                     onToast('Güncel GitHub/Vercel kaynak kod paketi indirildi.');
                   }
+                } catch (err) {
+                  onToast(
+                    err instanceof Error
+                      ? `Kaynak kod ZIP indirilemedi: ${err.message}`
+                      : 'Kaynak kod ZIP indirilemedi; lütfen tekrar deneyin.'
+                  );
                 } finally {
                   setActionBusy(false);
                 }
@@ -394,13 +401,13 @@ export function GoogleDrivePanel({
                 type="button"
                 data-testid="github-copy-commands-btn"
                 onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(GITHUB_SYNC_COMMANDS);
-                    setGitCmdCopied(true);
+                  const ok = await copyTextSafely(GITHUB_SYNC_COMMANDS);
+                  setGitCmdCopied(ok);
+                  if (ok) {
                     onToast('GitHub gönderim komutları panoya kopyalandı.');
                     setTimeout(() => setGitCmdCopied(false), 2200);
-                  } catch {
-                    setGitCmdCopied(false);
+                  } else {
+                    onToast('Komutlar otomatik kopyalanamadı; metin alanından kopyalayabilirsiniz.');
                   }
                 }}
                 className="btn-3d-secondary px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
