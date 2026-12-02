@@ -82,7 +82,7 @@ export function ExternalPublisherHub({
   const [pasteRawText, setPasteRawText] = useState('');
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
-  const bookletMode = externalPublisherConfig.bookletMode ?? 'AB';
+  const bookletMode = externalPublisherConfig.bookletMode ?? 'ABCD';
   const visibleBooklets: BookletCode[] = getBookletCycleCodes(bookletMode);
   const selectedSubjectId = externalPublisherConfig.selectedSubjectId ?? 'all';
   const effectiveOptionCount =

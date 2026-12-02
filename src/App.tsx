@@ -75,6 +75,7 @@ import {
   buildBookletVariantQuestions,
   buildOpticalPdfFilename,
   defaultStartBookletNumberForGrade,
+  getBookletCycleCodes,
   normalizeBookletNumber,
   resolveActiveAnswerKeyByMode,
   syncBookletVariantsAndOpticalKeys,
@@ -356,7 +357,7 @@ export default function App() {
       initialOmrSession?.externalPublisherConfig ?? {
         publisherName: '',
         examTitle: '',
-        bookletMode: 'AB',
+        bookletMode: 'ABCD',
         answerKeys: { A: '', B: '', C: '', D: '' },
       }
   );
@@ -4108,6 +4109,17 @@ export default function App() {
               onSetBatchAssignments={setBatchAssignments}
               onSelectBookletVariant={handleSelectBookletVariant}
               onReshuffleBookletOrder={handleReshuffleBookletOrder}
+              bookletPattern={externalPublisherConfig.bookletMode ?? 'ABCD'}
+              onChangeBookletPattern={(nextMode) => {
+                setExternalPublisherConfig((prev) => ({
+                  ...prev,
+                  bookletMode: nextMode,
+                }));
+                const allowed = getBookletCycleCodes(nextMode);
+                if (!allowed.includes(cover.bookletCode)) {
+                  handleSelectBookletVariant('A', { autoSyncAnswerKey: true });
+                }
+              }}
               uploadedPdfName={uploadedPdfName}
               uploadedPdfPageCount={uploadedPdfPageCount}
               pdfStripOptions={pdfStripOptions}

@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Copy,
   Check,
+  Film,
 } from 'lucide-react';
 import {
   ArchivedPdfArtifact,
@@ -123,6 +124,8 @@ import {
   OpticalRegionEditorModal,
   UploadedKeyImageAsset,
 } from './OpticalRegionEditorModal';
+import { OmrAnalysisVideoModal } from './OmrAnalysisVideoModal';
+import { buildResolvedBookletKeysMap } from '../utils/omrDemoVideo';
 
 interface OmrScannerViewProps {
   institutionId: string;
@@ -306,7 +309,8 @@ export function OmrScannerView({
   const [quickStuGradeId, setQuickStuGradeId] = useState<GradeLevelId>(gradeProfile.id);
   const [quickStuClass, setQuickStuClass] = useState<string>(defaultClassroomForGrade(gradeProfile.id));
   const [quickStuBooklet, setQuickStuBooklet] = useState<BookletCode>('A');
-  const [registeredPattern, setRegisteredPattern] = useState<BookletDistributionPattern>('AB');
+  const [registeredPattern, setRegisteredPattern] = useState<BookletDistributionPattern>('ABCD');
+  const [videoModalOpen, setVideoModalOpen] = useState<boolean>(false);
   const [autoAnalyzeOnPhoto, setAutoAnalyzeOnPhoto] = useState<boolean>(true);
   const [lastExcelSummary, setLastExcelSummary] = useState<string | null>(null);
   const [errorReport, setErrorReport] = useState<OmrScanErrorReport | null>(null);
@@ -353,9 +357,30 @@ export function OmrScannerView({
 
   const activePattern: BookletDistributionPattern =
     examSourceMode === 'farkli-yayin'
-      ? externalPublisherConfig.bookletMode ?? 'AB'
+      ? externalPublisherConfig.bookletMode ?? 'ABCD'
       : registeredPattern;
   const visibleBooklets = getBookletCycleCodes(activePattern);
+
+  const resolvedBatchAnswerKeys = useMemo(
+    () =>
+      buildResolvedBookletKeysMap({
+        examSourceMode,
+        baseQuestions: baseQuestions ?? questions,
+        orderSeed: bookletOrderSeed,
+        externalKeys: externalPublisherConfig.answerKeys,
+        optionCount: gradeProfile.optionCount,
+        fallbackKey: answerKeyRaw,
+      }),
+    [
+      examSourceMode,
+      baseQuestions,
+      questions,
+      bookletOrderSeed,
+      externalPublisherConfig.answerKeys,
+      gradeProfile.optionCount,
+      answerKeyRaw,
+    ]
+  );
 
   const selectedSubjectId = externalPublisherConfig?.selectedSubjectId ?? 'all';
   const selectedSubjectObj = useMemo(
@@ -1580,6 +1605,21 @@ export function OmrScannerView({
     );
   };
 
+  const handlePatternChange = (nextPat: BookletDistributionPattern) => {
+    setRegisteredPattern(nextPat);
+    onUpdateExternalPublisher?.({ bookletMode: nextPat });
+    const allowed = getBookletCycleCodes(nextPat);
+    if (!allowed.includes(cover.bookletCode)) {
+      handleSelectBookletCode('A');
+    } else {
+      setStatusMessage(
+        `Kitapçık çeşidi "${
+          nextPat === 'A' ? 'Tek (A)' : nextPat === 'AB' ? 'A - B' : 'A - B - C - D'
+        }" olarak güncellendi.`
+      );
+    }
+  };
+
   const handleSelectRegisteredStudent = (stu: StudentRecord, fallbackIdx: number) => {
     const assignedCode: BookletCode =
       stu.assignedBookletCode && BOOKLET_CODES.includes(stu.assignedBookletCode)
@@ -1659,6 +1699,15 @@ export function OmrScannerView({
               </select>
             </label>
           )}
+          <button
+            type="button"
+            data-testid="omr-open-analysis-video-btn"
+            onClick={() => setVideoModalOpen(true)}
+            className="btn-3d px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Film className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Analiz Nasıl Yapılır? (Video İzle)</span>
+          </button>
           {onOpenGoogleFormsPanel && (
             <button
               type="button"
@@ -2013,6 +2062,32 @@ export function OmrScannerView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <div
+                  className="inline-flex items-center rounded-lg surface-card p-0.5 border text-[11px] font-bold"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                  role="group"
+                  aria-label="Kitapçık çeşidi modu"
+                >
+                  {(['A', 'AB', 'ABCD'] as const).map((mode) => {
+                    const selected = activePattern === mode;
+                    const label = mode === 'A' ? 'Tek (A)' : mode === 'AB' ? 'A - B' : 'A - B - C - D';
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-testid={`omr-coding-mode-${mode}`}
+                        onClick={() => handlePatternChange(mode)}
+                        className={`px-2.5 py-1 rounded-md cursor-pointer transition-all ${
+                          selected ? 'btn-3d' : ''
+                        }`}
+                        style={!selected ? { color: 'var(--text-secondary)' } : undefined}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="flex items-center gap-1.5" role="group" aria-label="Optik kitapçık türü seçimi">
                   {visibleBooklets.map((code) => {
                     const pal = resolveCoverColorPalette(
@@ -2128,13 +2203,9 @@ export function OmrScannerView({
 
                   <select
                     data-testid="omr-registered-pattern-select"
-                    value={registeredPattern}
+                    value={activePattern}
                     onChange={(e) => {
-                      const nextPat = e.target.value as BookletDistributionPattern;
-                      setRegisteredPattern(nextPat);
-                      if (examSourceMode === 'farkli-yayin') {
-                        onUpdateExternalPublisher?.({ bookletMode: nextPat });
-                      }
+                      handlePatternChange(e.target.value as BookletDistributionPattern);
                     }}
                     aria-label="Kayıtlı öğrenciler kitapçık dağıtım düzeni"
                     className="rounded-lg px-2.5 py-1.5 text-xs font-bold surface-card"
@@ -2802,9 +2873,10 @@ export function OmrScannerView({
                 selectedSubjectName={selectedSubjectObj?.name}
                 studentAnswersRaw={studentAnswersRaw}
                 answerKeyRaw={answerKeyRaw}
-                externalKeys={externalPublisherConfig.answerKeys}
+                externalKeys={resolvedBatchAnswerKeys}
                 loadingMode={loadingMode}
                 onSelectBookletCode={handleSelectBookletCode}
+                onChangeBookletPattern={handlePatternChange}
                 onUploadStudentOpticalFile={(file) => processSingleUploadedFile(file, 'student')}
                 onUploadKeyFile={(file, bookletCode) =>
                   processSingleUploadedFile(file, 'key', bookletCode)
@@ -3454,7 +3526,7 @@ export function OmrScannerView({
             questions={questions}
             cover={cover}
             students={allInstStudents}
-            answerKeysByBooklet={externalPublisherConfig.answerKeys}
+            answerKeysByBooklet={resolvedBatchAnswerKeys}
             fallbackAnswerKey={answerKeyRaw}
             penaltyDivisor={penaltyDivisor}
             publisherName={externalPublisherConfig.publisherName}
@@ -3474,7 +3546,18 @@ export function OmrScannerView({
           <section className="surface-card rounded-xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="space-y-1">
-                <h3 className="text-base font-bold">Canlı Optik Karşılaştırma Özeti</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-base font-bold">Canlı Optik Karşılaştırma Özeti</h3>
+                  <button
+                    type="button"
+                    data-testid="omr-comparison-video-btn"
+                    onClick={() => setVideoModalOpen(true)}
+                    className="btn-3d-secondary px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Film className="w-3 h-3" aria-hidden="true" />
+                    <span>Nasıl Analiz Eder? (Video)</span>
+                  </button>
+                </div>
                 <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                   Yeşil: Doğru · Kırmızı: Yanlış · Gri: Boş (İlk 60 soru hızlı kontrol ızgarası)
                 </p>
@@ -3601,6 +3684,24 @@ export function OmrScannerView({
             }}
             onChangeImage={(img) => setUploadedKeyImage(img)}
             onScanCroppedRegion={handleScanCroppedKeyRegion}
+          />
+
+          <OmrAnalysisVideoModal
+            open={videoModalOpen}
+            onClose={() => setVideoModalOpen(false)}
+            institutionName={institutionName}
+            examTitle={cover.examTitle}
+            studentName={studentName}
+            studentNumber={studentNumber}
+            classroom={classroom}
+            bookletCode={cover.bookletCode}
+            bookletNumber={cover.bookletNumber}
+            bookletPattern={activePattern}
+            gradeProfile={gradeProfile}
+            penaltyDivisor={penaltyDivisor}
+            answerKeyRaw={answerKeyRaw}
+            studentAnswersRaw={studentAnswersRaw}
+            subjectNamesByIndex={questions.map((q) => q.subject)}
           />
         </>
       )}

@@ -100,7 +100,7 @@ export function MultiPublisherBatchPanel({
 
   const [batchModeEnabled, setBatchModeEnabled] = useState<boolean>(true);
   const [mergeOrder, setMergeOrder] = useState<MultiSourceMergeOrder>('by-source');
-  const [batchVariantScope, setBatchVariantScope] = useState<BatchBookletVariantScope>('AB');
+  const [batchVariantScope, setBatchVariantScope] = useState<BatchBookletVariantScope>('ABCD');
   const [difficultyMix, setDifficultyMix] = useState<'dengeli' | 'kolay' | 'zor'>('dengeli');
   const [seriesCounter, setSeriesCounter] = useState<number>(1);
   const [batchBusy, setBatchBusy] = useState<boolean>(false);
@@ -166,7 +166,7 @@ export function MultiPublisherBatchPanel({
       gradeId: gradeProfile.id,
       optionCount: gradeProfile.optionCount,
       questionCount: customQCount,
-      bookletMode: 'AB',
+      bookletMode: 'ABCD',
       answerKeys: { A: '', B: '', C: '', D: '' },
       updatedAt: new Date().toISOString().slice(0, 10),
       isBuiltIn: false,

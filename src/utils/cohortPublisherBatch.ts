@@ -1,9 +1,12 @@
 import {
+  BookletCode,
+  BookletDistributionPattern,
   GradeProfile,
   Institution,
   PenaltyDivisor,
   StudentRecord,
 } from '../types/academy';
+import { getBookletCycleCodes } from './bookletDistribution';
 import { defaultClassroomForGrade } from './excelExport';
 import { buildWhatsAppHref } from './weeklyAnalysis';
 
@@ -12,6 +15,7 @@ export interface CohortStudentInput {
   studentName: string;
   studentNumber8: string;
   classroom: string;
+  bookletCode?: BookletCode;
   correct: number;
   wrong: number;
   blank: number;
@@ -25,6 +29,7 @@ export interface PublisherCohortConfig {
   questionCount: number;
   penaltyDivisor: PenaltyDivisor;
   publisherPromoNote: string;
+  bookletMode?: BookletDistributionPattern;
 }
 
 export interface CohortRankedStudentRow extends CohortStudentInput {
@@ -201,8 +206,10 @@ export function computeCohortRankings(
 export function parseCohortBulkText(
   rawText: string,
   questionCount: number,
-  defaultClassroom: string
+  defaultClassroom: string,
+  bookletMode: BookletDistributionPattern = 'ABCD'
 ): CohortStudentInput[] {
+  const cycle = getBookletCycleCodes(bookletMode);
   const lines = (rawText || '')
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -244,6 +251,7 @@ export function parseCohortBulkText(
       studentName,
       studentNumber8: String(26001001 + idx),
       classroom,
+      bookletCode: cycle[parsed.length % cycle.length],
       correct,
       wrong,
       blank,
@@ -258,8 +266,10 @@ export function buildQuick30StudentDraft(
   existingStudents: StudentRecord[],
   institution: Institution,
   gradeProfile: GradeProfile,
-  questionCount: number
+  questionCount: number,
+  bookletMode: BookletDistributionPattern = 'ABCD'
 ): CohortStudentInput[] {
+  const cycle = getBookletCycleCodes(bookletMode);
   const sameGradeStudents = existingStudents.filter(
     (s) => s.institutionId === institution.id && s.gradeId === gradeProfile.id
   );
@@ -298,6 +308,9 @@ export function buildQuick30StudentDraft(
       studentName,
       studentNumber8,
       classroom,
+      bookletCode: reg?.assignedBookletCode && cycle.includes(reg.assignedBookletCode)
+        ? reg.assignedBookletCode
+        : cycle[i % cycle.length],
       correct,
       wrong,
       blank,

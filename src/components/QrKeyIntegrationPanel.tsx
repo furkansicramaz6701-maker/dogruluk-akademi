@@ -59,6 +59,7 @@ interface QrKeyIntegrationPanelProps {
     keys: Partial<Record<BookletCode, string>>,
     summary: string
   ) => void;
+  onChangeBookletPattern?: (pattern: BookletDistributionPattern) => void;
 }
 
 export function QrKeyIntegrationPanel({
@@ -80,6 +81,7 @@ export function QrKeyIntegrationPanel({
   onUploadKeyFile,
   onApplyDecodedQrKey,
   onApplyBulkAnswerKeys,
+  onChangeBookletPattern,
 }: QrKeyIntegrationPanelProps) {
   const [targetBooklet, setTargetBooklet] = useState<BookletCode>(activeBookletCode);
   const [qrTokenInput, setQrTokenInput] = useState<string>('');
@@ -227,26 +229,56 @@ export function QrKeyIntegrationPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Hedef kitapçık seçimi">
-          {visibleBooklets.map((code) => {
-            const active = targetBooklet === code;
-            return (
-              <button
-                key={code}
-                type="button"
-                data-testid={`qr-panel-booklet-${code}`}
-                onClick={() => {
-                  setTargetBooklet(code);
-                  onSelectBookletCode(code);
-                }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
-                  active ? 'btn-3d' : 'btn-3d-secondary'
-                }`}
-              >
-                {code} Kitapçığı
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          {onChangeBookletPattern && (
+            <div
+              className="inline-flex items-center rounded-lg surface-alt p-0.5 border text-[11px] font-bold"
+              style={{ borderColor: 'var(--border-subtle)' }}
+              role="group"
+              aria-label="Kitapçık çeşidi seçimi"
+            >
+              {(['A', 'AB', 'ABCD'] as const).map((mode) => {
+                const selected = bookletPattern === mode;
+                const label = mode === 'A' ? 'Tek (A)' : mode === 'AB' ? 'A - B' : 'A-B-C-D';
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-testid={`qr-panel-mode-${mode}`}
+                    onClick={() => onChangeBookletPattern(mode)}
+                    className={`px-2 py-1 rounded-md cursor-pointer transition-all ${
+                      selected ? 'btn-3d' : ''
+                    }`}
+                    style={!selected ? { color: 'var(--text-secondary)' } : undefined}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Hedef kitapçık seçimi">
+            {visibleBooklets.map((code) => {
+              const active = targetBooklet === code;
+              return (
+                <button
+                  key={code}
+                  type="button"
+                  data-testid={`qr-panel-booklet-${code}`}
+                  onClick={() => {
+                    setTargetBooklet(code);
+                    onSelectBookletCode(code);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    active ? 'btn-3d' : 'btn-3d-secondary'
+                  }`}
+                >
+                  {code} Kitapçığı
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

@@ -25,6 +25,7 @@ import { GRADE_PROFILES } from '../data/curriculum';
 import { getLogoPreset } from '../data/logos';
 import {
   BookletCode,
+  BookletDistributionPattern,
   CoverColorThemeId,
   CoverConfig,
   CoverLayoutStyleId,
@@ -109,6 +110,8 @@ interface ExamGeneratorViewProps {
     }
   ) => void;
   onReshuffleBookletOrder?: () => void;
+  bookletPattern?: BookletDistributionPattern;
+  onChangeBookletPattern?: (pattern: BookletDistributionPattern) => void;
   uploadedPdfName: string | null;
   uploadedPdfPageCount: number | null;
   pdfStripOptions: PdfUploadStripOptions;
@@ -185,6 +188,8 @@ export function ExamGeneratorView({
   onSetBatchAssignments,
   onSelectBookletVariant,
   onReshuffleBookletOrder,
+  bookletPattern = 'ABCD',
+  onChangeBookletPattern,
   uploadedPdfName,
   uploadedPdfPageCount,
   pdfStripOptions,
@@ -1355,6 +1360,8 @@ export function ExamGeneratorView({
         orderSeed={bookletOrderSeed}
         activeAnswerKey={activeAnswerKey}
         exportBusy={exportBusy}
+        bookletPattern={bookletPattern}
+        onChangeBookletPattern={onChangeBookletPattern}
         onSelectBooklet={(code) => {
           if (onSelectBookletVariant) {
             onSelectBookletVariant(code, { autoSyncAnswerKey: true });

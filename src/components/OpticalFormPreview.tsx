@@ -144,7 +144,13 @@ export function OpticalFormPreview({
               ) : (
                 <Layers className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{busyKey === 'all-pdf' ? 'Hazırlanıyor...' : 'A-B-C-D 4 Sayfa (.PDF)'}</span>
+              <span>
+                {busyKey === 'all-pdf'
+                  ? 'Hazırlanıyor...'
+                  : visibleBooklets.length === 1
+                    ? 'Tek A Optik (.PDF)'
+                    : `${visibleBooklets.join('-')} ${visibleBooklets.length} Sayfa (.PDF)`}
+              </span>
             </button>
           )}
 
@@ -161,7 +167,13 @@ export function OpticalFormPreview({
               ) : (
                 <Archive className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{busyKey === 'all-zip' ? 'Hazırlanıyor...' : 'A-B-C-D Optik (.ZIP)'}</span>
+              <span>
+                {busyKey === 'all-zip'
+                  ? 'Hazırlanıyor...'
+                  : visibleBooklets.length === 1
+                    ? 'Tek A Optik (.ZIP)'
+                    : `${visibleBooklets.join('-')} Optik (.ZIP)`}
+              </span>
             </button>
           )}
         </div>

@@ -16,6 +16,7 @@ import {
 import { getLogoPreset } from '../data/logos';
 import {
   BookletCode,
+  BookletDistributionPattern,
   CoverColorThemeId,
   CoverConfig,
   CoverLayoutStyleId,
@@ -25,6 +26,7 @@ import {
   buildBookletOrderComparison,
   COVER_COLOR_THEMES,
   COVER_LAYOUT_OPTIONS,
+  getBookletCycleCodes,
   resolveCoverColorPalette,
   resolveCoverLayoutStyle,
 } from '../utils/bookletDistribution';
@@ -43,6 +45,8 @@ interface BookletVariantSelectorProps {
   onDownloadAllOpticalPdf?: () => Promise<void>;
   onChangeColorTheme?: (themeId: CoverColorThemeId) => void;
   onChangeCoverLayout?: (layoutId: CoverLayoutStyleId) => void;
+  bookletPattern?: BookletDistributionPattern;
+  onChangeBookletPattern?: (pattern: BookletDistributionPattern) => void;
 }
 
 function formatOpticalKeyGroups(key: string): string {
@@ -165,6 +169,8 @@ export function BookletVariantSelector({
   onDownloadAllOpticalPdf,
   onChangeColorTheme,
   onChangeCoverLayout,
+  bookletPattern = 'ABCD',
+  onChangeBookletPattern,
 }: BookletVariantSelectorProps) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const isBusy = exportBusy || busyKey !== null;
@@ -182,10 +188,12 @@ export function BookletVariantSelector({
   const preset = getLogoPreset(cover.logoStyleId);
   const { items, allOrdersUnique, difficultyPreserved, difficultyCounts } =
     buildBookletOrderComparison(baseQuestions, orderSeed);
+  const visibleBooklets = getBookletCycleCodes(bookletPattern);
+  const visibleItems = items.filter((item) => visibleBooklets.includes(item.code));
   const activeColorThemeId = cover.coverColorThemeId ?? 'otomatik-abcd';
   const activeLayout = resolveCoverLayoutStyle(cover);
   const activePalette = resolveCoverColorPalette(cover, preset);
-  const activeItem = items.find((i) => i.code === cover.bookletCode) ?? items[0];
+  const activeItem = visibleItems.find((i) => i.code === cover.bookletCode) ?? visibleItems[0] ?? items[0];
   const syncedOpticalKey =
     activeAnswerKey && activeAnswerKey.length === baseQuestions.length
       ? activeAnswerKey
@@ -205,7 +213,7 @@ export function BookletVariantSelector({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 id="booklet-variant-selector-title" className="text-base font-bold">
-                Kitapçık Varyantı Seçici (A · B · C · D)
+                Kitapçık Varyantı Seçici ({visibleBooklets.join(' · ')})
               </h3>
               <span
                 className="text-[11px] font-bold px-2 py-0.5 rounded-md surface-alt inline-flex items-center gap-1"
@@ -219,19 +227,52 @@ export function BookletVariantSelector({
               >
                 <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>
-                  {allOrdersUnique && difficultyPreserved
-                    ? 'A ≠ B ≠ C ≠ D · Zorluk Korumalı · Optik Eşleşti'
-                    : 'Sıralama Hazır'}
+                  {bookletPattern === 'A'
+                    ? 'Tek Kitapçık (A) Modu · Ana Sıra'
+                    : bookletPattern === 'AB'
+                      ? 'A ≠ B Çift Kitapçık · Zorluk Korumalı'
+                      : allOrdersUnique && difficultyPreserved
+                        ? 'A ≠ B ≠ C ≠ D · Zorluk Korumalı · Optik Eşleşti'
+                        : 'Sıralama Hazır'}
                 </span>
               </span>
             </div>
             <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-              A, B, C veya D kitapçıklarında her sorunun zorluk derecesi (Kolay / Orta / Zor) ve ders sırası korunarak deterministik yer değişikliği yapılır; optik cevap anahtarı eş zamanlı güncellenir.
+              İsterseniz Tek Kitapçık (A), isterseniz A - B veya tam A - B - C - D düzeninde zorluk ve ders sırası korunarak kitapçık ve optik anahtarı oluşturabilirsiniz.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
+          {onChangeBookletPattern && (
+            <div
+              className="inline-flex items-center rounded-xl surface-alt p-1 border text-xs font-bold"
+              style={{ borderColor: 'var(--border-subtle)' }}
+              role="group"
+              aria-label="Kitapçık çeşidi seçici"
+            >
+              {(['A', 'AB', 'ABCD'] as const).map((mode) => {
+                const selected = bookletPattern === mode;
+                const label =
+                  mode === 'A' ? 'Tek (A)' : mode === 'AB' ? 'A - B' : 'A - B - C - D';
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-testid={`variant-pattern-${mode}`}
+                    onClick={() => onChangeBookletPattern(mode)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer transition-all ${
+                      selected ? 'btn-3d' : ''
+                    }`}
+                    style={!selected ? { color: 'var(--text-secondary)' } : undefined}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={onReshuffleOrder}
@@ -254,7 +295,11 @@ export function BookletVariantSelector({
               ) : (
                 <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{busyKey === 'all-opt' ? 'Hazırlanıyor...' : 'A-B-C-D Optik (.PDF)'}</span>
+              <span>
+                {busyKey === 'all-opt'
+                  ? 'Hazırlanıyor...'
+                  : `${visibleBooklets.length === 1 ? 'Tek A' : visibleBooklets.join('-')} Optik (.PDF)`}
+              </span>
             </button>
           )}
           {onDownloadAllBookletsZip && (
@@ -270,7 +315,11 @@ export function BookletVariantSelector({
               ) : (
                 <Archive className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{busyKey === 'all-zip' ? 'Paket Hazırlanıyor...' : 'A-B-C-D Hepsini İndir (.ZIP)'}</span>
+              <span>
+                {busyKey === 'all-zip'
+                  ? 'Paket Hazırlanıyor...'
+                  : `${visibleBooklets.length === 1 ? 'Tek A' : visibleBooklets.join('-')} Hepsini İndir (.ZIP)`}
+              </span>
             </button>
           )}
         </div>
@@ -405,8 +454,16 @@ export function BookletVariantSelector({
       )}
 
       {/* A · B · C · D Kitapçık Varyant Kartları */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {items.map((item) => {
+      <div
+        className={`grid gap-3 ${
+          visibleItems.length === 1
+            ? 'grid-cols-1 max-w-md'
+            : visibleItems.length === 2
+              ? 'grid-cols-1 sm:grid-cols-2'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+        }`}
+      >
+        {visibleItems.map((item) => {
           const isActive = cover.bookletCode === item.code;
           const pal = resolveCoverColorPalette(
             {

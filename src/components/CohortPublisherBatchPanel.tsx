@@ -15,12 +15,15 @@ import {
 } from 'lucide-react';
 import { getLogoPreset } from '../data/logos';
 import {
+  BookletCode,
+  BookletDistributionPattern,
   CoverConfig,
   GradeProfile,
   Institution,
   PenaltyDivisor,
   StudentRecord,
 } from '../types/academy';
+import { getBookletCycleCodes } from '../utils/bookletDistribution';
 import {
   buildCohortParentWhatsAppMessage,
   buildCohortWhatsAppHref,
@@ -107,10 +110,15 @@ export function CohortPublisherBatchPanel({
         questionCount: defaultQCount,
         penaltyDivisor,
         publisherPromoNote: `${activeInstitution.name} öğrencilerimizin güncel yeni nesil soru kurgusuyla genel başarı ve kurum içi sıralama analizidir.`,
+        bookletMode: 'ABCD',
       },
       students: [],
     };
   }, [storeByInst, activeInstitution.id, activeInstitution.name, gradeProfile.shortLabel, defaultQCount, penaltyDivisor]);
+
+  const activeCohortBookletMode: BookletDistributionPattern =
+    currentData.config.bookletMode ?? 'ABCD';
+  const activeCohortBooklets = getBookletCycleCodes(activeCohortBookletMode);
 
   const updateCurrentData = (updater: (prev: PersistedCohortState) => PersistedCohortState) => {
     setStoreByInst((prev) => ({
@@ -138,25 +146,42 @@ export function CohortPublisherBatchPanel({
     }));
   };
 
+  const handleChangeBookletMode = (nextMode: BookletDistributionPattern) => {
+    const cycle = getBookletCycleCodes(nextMode);
+    updateCurrentData((prev) => ({
+      ...prev,
+      config: { ...prev.config, bookletMode: nextMode },
+      students: prev.students.map((s, idx) => ({
+        ...s,
+        bookletCode: cycle[idx % cycle.length],
+      })),
+    }));
+    onToast(
+      `Kitapçık çeşidi "${nextMode === 'A' ? 'Tek (A)' : nextMode === 'AB' ? 'A - B' : 'A - B - C - D'}" olarak güncellendi.`
+    );
+  };
+
   const handleFill30Draft = () => {
     const draft = buildQuick30StudentDraft(
       students,
       activeInstitution,
       gradeProfile,
-      currentData.config.questionCount || defaultQCount
+      currentData.config.questionCount || defaultQCount,
+      activeCohortBookletMode
     );
     updateCurrentData((prev) => ({
       ...prev,
       students: draft,
     }));
-    onToast(`30 kişilik ${currentData.config.publisherName || 'yayın'} deneme listesi hazırlandı ve sıralandı.`);
+    onToast(`30 kişilik ${currentData.config.publisherName || 'yayın'} deneme listesi (${activeCohortBooklets.join('-')}) hazırlandı ve sıralandı.`);
   };
 
   const handleImportBulkText = () => {
     const parsed = parseCohortBulkText(
       pasteText,
       currentData.config.questionCount || defaultQCount,
-      defaultClassroomForGrade(gradeProfile.id)
+      defaultClassroomForGrade(gradeProfile.id),
+      activeCohortBookletMode
     );
     if (parsed.length === 0) {
       onToast('Geçerli satır bulunamadı. Örn: Ahmet Yılmaz, 8-A, 72, 6');
@@ -178,6 +203,7 @@ export function CohortPublisherBatchPanel({
       studentName: `${nextIdx}. Öğrenci`,
       studentNumber8: String(26080000 + nextIdx),
       classroom: defaultClassroomForGrade(gradeProfile.id),
+      bookletCode: activeCohortBooklets[(nextIdx - 1) % activeCohortBooklets.length],
       correct: Math.round((currentData.config.questionCount || defaultQCount) * 0.7),
       wrong: 4,
       blank: Math.max(0, (currentData.config.questionCount || defaultQCount) - Math.round((currentData.config.questionCount || defaultQCount) * 0.7) - 4),
@@ -191,7 +217,7 @@ export function CohortPublisherBatchPanel({
 
   const handleRowFieldChange = (
     id: string,
-    field: 'studentName' | 'classroom' | 'correct' | 'wrong' | 'parentPhone',
+    field: 'studentName' | 'classroom' | 'bookletCode' | 'correct' | 'wrong' | 'parentPhone',
     val: string | number
   ) => {
     updateCurrentData((prev) => ({
@@ -452,19 +478,53 @@ export function CohortPublisherBatchPanel({
           </label>
         </div>
 
-        <label className="text-xs font-semibold sm:col-span-2 lg:col-span-6">
-          <span style={{ color: 'var(--text-secondary)' }}>
-            Yayın Tanıtım &amp; Başarı Vurgusu (PDF ve Veli Paylaşımlarında Görünür)
-          </span>
-          <input
-            type="text"
-            value={currentData.config.publisherPromoNote}
-            onChange={(e) => handleConfigChange({ publisherPromoNote: e.target.value })}
-            placeholder="Yayın başarısını ve kurum analizini özetleyen kısa tanıtım cümlesi..."
-            className="mt-1 w-full rounded-lg px-3 py-2 text-xs surface-alt border"
-            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-          />
-        </label>
+        <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-3 pt-1">
+          <label className="text-xs font-semibold flex-1 min-w-[260px]">
+            <span style={{ color: 'var(--text-secondary)' }}>
+              Yayın Tanıtım &amp; Başarı Vurgusu (PDF ve Veli Paylaşımlarında Görünür)
+            </span>
+            <input
+              type="text"
+              value={currentData.config.publisherPromoNote}
+              onChange={(e) => handleConfigChange({ publisherPromoNote: e.target.value })}
+              placeholder="Yayın başarısını ve kurum analizini özetleyen kısa tanıtım cümlesi..."
+              className="mt-1 w-full rounded-lg px-3 py-2 text-xs surface-alt border"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </label>
+
+          <div className="space-y-1 shrink-0">
+            <div className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              Kitapçık Çeşidi
+            </div>
+            <div
+              className="inline-flex items-center rounded-lg surface-alt p-0.5 border text-xs font-bold"
+              style={{ borderColor: 'var(--border-subtle)' }}
+              role="group"
+              aria-label="Yayın denemesi kitapçık çeşidi"
+            >
+              {(['A', 'AB', 'ABCD'] as const).map((mode) => {
+                const selected = activeCohortBookletMode === mode;
+                const label =
+                  mode === 'A' ? 'Tek (A)' : mode === 'AB' ? 'A - B' : 'A - B - C - D';
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    data-testid={`cohort-booklet-mode-${mode}`}
+                    onClick={() => handleChangeBookletMode(mode)}
+                    className={`px-2.5 py-1.5 rounded-md cursor-pointer transition-all ${
+                      selected ? 'btn-3d' : ''
+                    }`}
+                    style={!selected ? { color: 'var(--text-secondary)' } : undefined}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Publisher Showcase & Institution Success Summary */}
@@ -624,6 +684,7 @@ export function CohortPublisherBatchPanel({
                 <th className="py-2.5 px-2.5 w-14 text-center">Sıra</th>
                 <th className="py-2.5 px-2.5 min-w-[160px]">Öğrenci Adı Soyadı</th>
                 <th className="py-2.5 px-2 w-24">Sınıf</th>
+                <th className="py-2.5 px-2 w-20 text-center">Kitapçık</th>
                 <th className="py-2.5 px-2 w-20 text-right">Doğru</th>
                 <th className="py-2.5 px-2 w-20 text-right">Yanlış</th>
                 <th className="py-2.5 px-2 w-16 text-right">Boş</th>
@@ -669,6 +730,23 @@ export function CohortPublisherBatchPanel({
                         onChange={(e) => handleRowFieldChange(row.id, 'classroom', e.target.value)}
                         className="w-20 bg-transparent font-semibold focus:outline-none"
                       />
+                    </td>
+                    <td className="py-2 px-2 text-center">
+                      <select
+                        aria-label={`${row.studentName} kitapçık türü`}
+                        value={row.bookletCode ?? activeCohortBooklets[0] ?? 'A'}
+                        onChange={(e) =>
+                          handleRowFieldChange(row.id, 'bookletCode', e.target.value as BookletCode)
+                        }
+                        className="rounded px-1.5 py-0.5 text-xs font-extrabold font-mono-num surface-alt border cursor-pointer"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        {activeCohortBooklets.map((code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ))}
+                      </select>
                     </td>
                     <td className="py-2 px-2 text-right">
                       <input

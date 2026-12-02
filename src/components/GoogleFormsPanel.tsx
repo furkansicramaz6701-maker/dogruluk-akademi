@@ -89,7 +89,7 @@ export function GoogleFormsPanel({
   onToast,
 }: GoogleFormsPanelProps) {
   const [submissions, setSubmissions] = useState<GoogleFormStudentSubmission[]>([]);
-  const [pattern, setPattern] = useState<BookletDistributionPattern>('AB');
+  const [pattern, setPattern] = useState<BookletDistributionPattern>('ABCD');
   const [groupByClassroom, setGroupByClassroom] = useState<boolean>(true);
   const [sourceFileName, setSourceFileName] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
